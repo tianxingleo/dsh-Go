@@ -70,13 +70,18 @@ class MirroredSideInsets extends StatelessWidget {
   /// How far a cutout reaches in from the side of a phone held on its side.
   /// HarmonyOS reports it only as a display feature, never in the padding.
   static double cutoutInset(MediaQueryData media) {
-    final width = media.size.width;
-    if (width <= media.size.height) return 0;
+    final Size(:width, :height) = media.size;
+    if (width <= height) return 0;
     var inset = 0.0;
     for (final feature in media.displayFeatures) {
       if (feature.type != DisplayFeatureType.cutout) continue;
       final bounds = feature.bounds;
-      inset = math.max(inset, bounds.center.dx < width / 2 ? bounds.right : width - bounds.left);
+      final center = bounds.center;
+      final sideDistance = math.min(center.dx, width - center.dx);
+      final topOrBottomDistance = math.min(center.dy, height - center.dy);
+      // A tablet can have a top-edge camera cutout even in landscape.
+      if (sideDistance >= topOrBottomDistance) continue;
+      inset = math.max(inset, center.dx < width / 2 ? bounds.right : width - bounds.left);
     }
     return inset;
   }
