@@ -91,7 +91,7 @@ test('an agent script runs gh, python3 and pip as guest jobs that see only their
     assert.equal(start.cwd, f.work);
     assert.deepEqual(start.mounts, [{ tag: 'dsh1', source: '', target: f.work, readOnly: false },
       { tag: 'dsh0', source: '', target: f.router.temporaryRoot, readOnly: false }]);
-    assert.equal(start.env.HOME, '/workspace'); assert.equal(start.env.TMPDIR, f.router.temporaryRoot);
+    assert.equal(start.env.HOME, '/workspace'); assert.equal(start.env.TMPDIR, '/tmp');
     assert.match(start.env.PATH, /^\/workspace\/\.local\/bin:/); assert.equal(start.env.PIP_BREAK_SYSTEM_PACKAGES, '1');
   }
   // Statement-buffered, but the lane is free again after each job.

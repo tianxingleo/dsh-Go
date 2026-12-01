@@ -2,11 +2,15 @@ import { createHash, randomUUID } from 'node:crypto';
 import { STATUS_CODES } from 'node:http';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
+import { basename, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { isMainThread } from 'node:worker_threads';
 import { linuxHostPaths } from './host-paths.mjs';
 import { deriveLinuxJobDiagnostic } from './job-diagnostics.mjs';
 import { LinuxProxyPolicy, withoutInheritedProxy } from './proxy.mjs';
+import { compatibleLinuxAssets } from './legacy-assets.mjs';
+import { directory as checkedDirectory, exportDisk, listDiskBackups } from './vault.mjs';
+import { importPackage, nodeBundle, packageEntries, removePackage } from './packages.mjs';
 
 const route = '/dsh-go/v1/linux';
 const fail = (code, message, status = 409) => Object.assign(new Error(message), { code, status });
@@ -81,6 +85,8 @@ export class LinuxControl {
   #job; #nextRequestId = 1; #lastRequestDigest; #routed = null; #exports = Object.freeze([]);
   #proxy = new LinuxProxyPolicy();
   #localProxy; #localProxyOpening; #proxyChoice = 0;
+  #storageTask; #vmOptions = {}; #diskBackups = [];
+  #packageMount; #packages = []; #packageState = null;
 
   constructor({ hostPaths, assetsDirectory } = {}, internals = {}) {
     this.#paths = hostPaths; this.#assets = assetsDirectory;
@@ -104,7 +110,7 @@ export class LinuxControl {
     return this.#unknown || this.#backend?.state === 'quarantined'
       || (this.#job !== undefined && this.#job.state !== 'settled') || this.#routed !== null
       || (this.#installPromise !== undefined && !this.#installSettled)
-      || this.#disablePromise !== undefined || this.#discardPromise !== undefined
+      || this.#disablePromise !== undefined || this.#discardPromise !== undefined || this.#storageTask !== undefined
       || (this.#closing && !this.#shutdownComplete);
   }
   status() {
@@ -117,6 +123,9 @@ export class LinuxControl {
       persistentInstanceId: this.#owner?.persistentInstanceId ?? null, bootMode: this.#owner?.bootMode ?? null,
       nativeMemoryRelease: this.#owner?.nativeOwnerCreated ? 'process-exit' : null,
       proxy: this.#proxy.status(),
+      diskBackups: this.#diskBackups.map(({ id, created, bytes }) => ({ id, created, bytes })),
+      packages: this.#packages.map(({ name, sha256 }) => ({ name, sha256 })),
+      packageState: this.#packageState,
       state: unknown ? 'unknown' : this.#phase, enabled: this.#enabled, admission, guestOpened,
       ownerRetained: !!this.#owner, workspaceLease: false,
       restartRequired: this.#failed || this.#closing || unknown, shutdownComplete: this.#shutdownComplete,
@@ -132,7 +141,9 @@ export class LinuxControl {
   command(body) {
     if (!plain(body) || body.v !== 1 || typeof body.instanceId !== 'string' ||
         !(body.attemptId === null || typeof body.attemptId === 'string')) throw requestError('Invalid control identity');
-    const fields = { setEnabled: ['enabled'], setProxy: ['proxy'], runPrivateGuest: ['requestId', 'argv', 'cwd', 'env', 'stdin'], shutdown: [], discardRetained: [] };
+    const fields = { setEnabled: ['enabled'], setProxy: ['proxy'], runPrivateGuest: ['requestId', 'argv', 'cwd', 'env', 'stdin'],
+      shutdown: [], discardRetained: [], recover: [], backup: [], refreshVault: [], restoreBackup: ['backupId'], exportBackup: ['backupId'],
+      setResources: ['memoryMiB', 'diskMiB'], importPackage: ['name', 'sha256'], removePackage: ['name'], applyPackages: [] };
     if (!Object.hasOwn(fields, body.action) || Object.keys(body).some(key => !['v', 'instanceId', 'attemptId', 'action', ...fields[body.action]].includes(key))) {
       throw requestError('Unknown action or field');
     }
@@ -146,10 +157,97 @@ export class LinuxControl {
       this.#proxy.set(body.proxy);
       this.#proxyChoice++;
     } else if (body.action === 'runPrivateGuest') this.#run(body);
-    // The only action that completes before replying: a promise of the status.
     else if (body.action === 'discardRetained') return this.#discard();
+    else if (body.action === 'setResources') {
+      if (this.#closing) throw fail('ERR_OHOS_LINUX_CLOSED', 'Final shutdown already started');
+      if (![256, 384, 512, 768, 1024].includes(body.memoryMiB) ||
+          (body.diskMiB !== null && ![512, 1024, 2048, 4096].includes(body.diskMiB))) throw requestError('Unsupported Linux capacity');
+      this.#vmOptions = { memoryMiB: body.memoryMiB, diskMiB: body.diskMiB ?? undefined };
+    } else if (body.action === 'recover' || body.action === 'restoreBackup') {
+      if (body.action === 'restoreBackup' && !this.#diskBackups.some(item => item.id === body.backupId)) throw requestError('Unknown Linux backup');
+      this.#requireOffline();
+      this.#resetAttempt();
+      this.#setEnabled(true, { repair: true, restore: body.backupId });
+    } else if (['refreshVault', 'backup', 'exportBackup', 'importPackage', 'removePackage', 'applyPackages'].includes(body.action)) {
+      return this.#manageStorage(body);
+    }
     else this.shutdown();
     return this.status();
+  }
+  #requireOffline() {
+    if (this.#closing || this.#storageTask || this.#discardPromise || this.#disablePromise ||
+        this.#routed || (this.#job && this.#job.state !== 'settled') ||
+        (this.#installPromise && !this.#installSettled) || this.#backend ||
+        this.#owner?.nativeOwnerCreated || this.status().state === 'unknown') {
+      throw fail('ERR_OHOS_LINUX_RESTART_REQUIRED', 'The App must be restarted with Linux off before disk maintenance');
+    }
+  }
+  #resetAttempt() {
+    this.#owner = undefined; this.#installPromise = undefined; this.#installAbort = undefined;
+    this.#installSettled = false; this.#failed = false; this.#retirement = null; this.#progress = null;
+    this.#lastError = null; this.#phase = 'disabled'; this.#enabled = false;
+  }
+  #appWorkspace() {
+    const workspace = this.#exports.find(item => basename(item.path) === 'workspace');
+    if (!workspace) throw fail('ERR_OHOS_LINUX_WORKSPACE_UNAVAILABLE', 'App workspace is unavailable');
+    return workspace.path;
+  }
+  async #restoreHostTools() {
+    if (!(await packageEntries(this.#paths.vault)).some(item => item.name === nodeBundle)) return;
+    const module = await import('./node-toolbox.mjs');
+    try { await module.restoreNodeToolbox(this.#paths.vault, this.#appWorkspace()); }
+    catch (cause) { throw Object.assign(fail('ERR_OHOS_LINUX_NODE_TOOLBOX', 'Node toolbox restoration failed'), { cause }); }
+  }
+  async #manageStorage(body) {
+    const vault = this.#paths?.vault;
+    if (!vault) throw fail('ERR_OHOS_LINUX_HOST_PATHS', 'Trusted Linux vault is unavailable', 503);
+    if (this.#closing || this.#storageTask || this.#discardPromise || (this.#installPromise && !this.#installSettled)) {
+      throw fail('ERR_OHOS_LINUX_BUSY', 'Linux storage is busy');
+    }
+    if (body.action === 'backup') this.#requireOffline();
+    this.#storageTask = (async () => {
+      if (body.action === 'backup') {
+        const module = await this.#loadModule();
+        await module.backupLinuxInstallation({ directory: this.#paths.directory, vault });
+      } else if (body.action === 'exportBackup') {
+        await exportDisk(vault, body.backupId, this.#appWorkspace());
+      } else if (body.action === 'importPackage') {
+        await importPackage(vault, this.#appWorkspace(), body.name, body.sha256);
+        if (body.name === nodeBundle) await this.#restoreHostTools();
+        this.#packageState = null;
+      } else if (body.action === 'removePackage') {
+        await removePackage(vault, body.name);
+        this.#packageState = null;
+      } else if (body.action === 'applyPackages') {
+        if (!this.status().admission) throw fail('ERR_OHOS_LINUX_DISABLED', 'Linux must be open to install packages');
+        try { await this.#applyPackages(AbortSignal.timeout(300000)); }
+        catch (error) { this.#packageState = codeOf(error); throw error; }
+      }
+      this.#diskBackups = (await listDiskBackups(vault)).slice(0, 20);
+      this.#packages = await packageEntries(vault);
+    })();
+    try { await this.#storageTask; }
+    finally { this.#storageTask = undefined; }
+    return this.status();
+  }
+  async #applyPackages(signal) {
+    if (!this.#packageMount) throw fail('ERR_OHOS_LINUX_WORKSPACE_UNAVAILABLE', 'No export slot is available for the package vault');
+    if (this.#routed || (this.#job && this.#job.state !== 'settled')) throw fail('ERR_OHOS_LINUX_BUSY', 'Close active Linux jobs before applying packages');
+    const entries = await packageEntries(this.#paths.vault);
+    this.#packages = entries;
+    const spec = { argv: ['/usr/bin/python3', '-I', '/usr/local/lib/dsh/packages.py', '/dsh-package-cache'], cwd: '/workspace',
+      env: { HOME: '/workspace', TMPDIR: '/tmp', PATH: '/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin' },
+      stdio: { stdin: 'ignore', stdout: { maxBytes: 4096 }, stderr: { maxBytes: 4096 } },
+      signal, graceMs: 10000, mounts: [{ tag: this.#packageMount.tag, source: '', target: '/dsh-package-cache', readOnly: true }] };
+    const handle = this.#backend.spawn(spec);
+    const job = this.#routed = { handle, label: 'Linux 软件包' };
+    try {
+      const outcome = await handle.done;
+      if (outcome.exitCode !== 0) throw fail('ERR_OHOS_LINUX_PACKAGE_INSTALL', 'Offline Linux package installation failed');
+      this.#packageState = 'ready';
+    } finally {
+      if (this.#routed === job) this.#routed = null;
+    }
   }
   async #enableLocalProxy(configuration) {
     if (Object.keys(configuration).length !== 1) throw requestError('Invalid host proxy configuration');
@@ -175,11 +273,12 @@ export class LinuxControl {
       total: Number.isSafeInteger(event.total) && event.total >= 0 ? event.total : null,
       step: typeof event.step === 'string' ? event.step.slice(0, 32) : null };
   }
-  #setEnabled(enabled) {
+  #setEnabled(enabled, recovery = {}) {
     if (this.#closing) throw fail('ERR_OHOS_LINUX_CLOSED', 'Final shutdown already started');
+    if (this.#storageTask) throw fail('ERR_OHOS_LINUX_BUSY', 'Linux storage is busy');
     if (enabled) {
       if (this.#disablePromise) throw fail('ERR_OHOS_LINUX_BUSY', 'Disable has not settled');
-      if (this.#discardPromise) throw fail('ERR_OHOS_LINUX_BUSY', 'Retained Linux data is being discarded');
+      if (this.#discardPromise || this.#storageTask) throw fail('ERR_OHOS_LINUX_BUSY', 'Linux storage is busy');
       if (this.#failed || this.status().state === 'unknown') throw fail('ERR_OHOS_LINUX_RESTART_REQUIRED', 'This owner cannot be restarted');
       if (!this.#paths) throw fail('ERR_OHOS_LINUX_HOST_PATHS', 'Trusted preload paths are unavailable', 503);
       this.#enabled = true;
@@ -188,11 +287,11 @@ export class LinuxControl {
         return;
       }
       this.#attemptId = randomUUID(); this.#phase = 'installing'; this.#installAbort = new AbortController();
-      this.#installPromise = this.#install(); this.#installPromise.catch(() => {});
+      this.#installPromise = this.#install(recovery); this.#installPromise.catch(() => {});
       return;
     }
     this.#enabled = false;
-    if (this.#disablePromise || this.#discardPromise) return;
+    if (this.#disablePromise || this.#discardPromise || this.#storageTask) return;
     if (!this.#installPromise) { this.#phase = 'disabled'; return; }
     const installing = !this.#backend;
     // A running VM has one native lifetime. Ordinary off uses its final join
@@ -207,7 +306,7 @@ export class LinuxControl {
       if (!this.#closing) this.#phase = 'disabled';
     })().catch(cause => this.#recordUnknown(cause)).finally(() => { this.#disablePromise = undefined; });
   }
-  async #install() {
+  async #install(recovery) {
     const signal = this.#installAbort.signal;
     try {
       const module = await this.#loadModule(); signal.throwIfAborted();
@@ -215,11 +314,23 @@ export class LinuxControl {
       try { manifest = await module.loadLinuxInstallationManifest({ assetsDirectory: this.#assets }); }
       catch (cause) { throw Object.assign(fail('ERR_OHOS_LINUX_ASSETS_UNAVAILABLE', 'Signed Linux assets are unavailable'), { cause }); }
       signal.throwIfAborted();
-      this.#owner = module.createLinuxInstallationOwner({ ...this.#paths, manifest, exports: this.#exports,
+      const vault = this.#paths.vault;
+      this.#packageMount = undefined;
+      if (vault && this.#exports.length < 4) {
+        await checkedDirectory(vault);
+        this.#packageMount = { tag: 'dsh' + this.#exports.length, path: await checkedDirectory(join(vault, 'packages')) };
+      }
+      const exports = this.#packageMount ? [...this.#exports, this.#packageMount] : this.#exports;
+      this.#owner = module.createLinuxInstallationOwner({ ...this.#paths, ...this.#vmOptions, ...recovery, manifest, exports,
+        compatible: vault ? compatibleLinuxAssets(manifest) : [], persistentCache: vault && join(vault, 'base'),
         onProgress: event => this.#progressEvent(event) });
       const result = await this.#owner.install({ signal });
       this.#backend = result.backend; signal.throwIfAborted();
       if (this.#backend.state !== 'opened' || this.#backend.closed) throw fail('ERR_OHOS_LINUX_UNKNOWN', 'Guest opening did not remain valid');
+      if (this.#packageMount) {
+        try { await this.#restoreHostTools(); await this.#applyPackages(signal); }
+        catch (cause) { this.#packageState = codeOf(cause); }
+      }
       if (!this.#closing && this.#enabled) this.#phase = 'enabled';
     } catch (cause) {
       this.#failed = true; this.#lastError = codeOf(cause);
@@ -241,7 +352,7 @@ export class LinuxControl {
   async #discard() {
     if (this.#closing) throw fail('ERR_OHOS_LINUX_CLOSED', 'Final shutdown already started');
     const failedInstall = this.#installSettled && ['failed', 'unavailable'].includes(this.#phase);
-    if (this.#discardPromise || this.#disablePromise || (this.#installPromise && !this.#installSettled) ||
+    if (this.#discardPromise || this.#storageTask || this.#disablePromise || (this.#installPromise && !this.#installSettled) ||
         (this.#enabled && !failedInstall) || (this.#job && this.#job.state !== 'settled') || this.#routed) {
       throw fail('ERR_OHOS_LINUX_BUSY', 'Linux must be off and idle before its data is discarded');
     }
@@ -271,7 +382,7 @@ export class LinuxControl {
     if (this.#job?.id === body.requestId && digest === this.#lastRequestDigest) return;
     if (body.requestId !== this.#nextRequestId) throw fail('ERR_OHOS_LINUX_REQUEST_REUSED', 'Request identity is old, reused or out of order');
     if (!this.status().admission) throw fail('ERR_OHOS_LINUX_DISABLED', 'Private guest admission is closed');
-    if ((this.#job && this.#job.state !== 'settled') || this.#routed) throw fail('ERR_OHOS_LINUX_BUSY', 'One private guest job is still live or unknown');
+    if ((this.#job && this.#job.state !== 'settled') || this.#routed || this.#storageTask) throw fail('ERR_OHOS_LINUX_BUSY', 'One private guest job is still live or unknown');
     if (this.#nextRequestId >= Number.MAX_SAFE_INTEGER) throw fail('ERR_OHOS_LINUX_REQUEST_REUSED', 'Request identity space exhausted');
     const proxy = this.#proxy.forRequest(request.env);
     const handle = this.#backend.spawn({ argv: request.argv, cwd: request.cwd, env: proxy.environment, graceMs: 10000,
@@ -296,7 +407,7 @@ export class LinuxControl {
     const resumeBy = performance.now() + resumeMs, busyBy = performance.now() + waitMs;
     for (;;) {
       signal?.throwIfAborted();
-      const status = this.status(), busy = (this.#job && this.#job.state !== 'settled') || this.#routed;
+      const status = this.status(), busy = (this.#job && this.#job.state !== 'settled') || this.#routed || this.#storageTask;
       if (status.admission && !busy) break;
       if (!status.enabled && !this.#closing) throw routed(127, 'ERR_OHOS_LINUX_DISABLED', `Linux 环境未开启：请在 ${settings} 中打开后重试。`);
       if (!status.admission) {
@@ -340,7 +451,7 @@ export class LinuxControl {
     this.#shutdownPromise = (async () => {
       // Await the whole chain, including lazy module/manifest reads before an
       // owner exists. No-owner is safe only after those continuations ended.
-      await this.#installPromise?.catch(() => {}); await this.#disablePromise;
+      await this.#installPromise?.catch(() => {}); await this.#disablePromise; await this.#storageTask?.catch(() => {});
       // A discard holds the root flock but no VM; let it finish before stopping.
       await this.#discardPromise?.catch(() => {});
       try { await this.#drainJob(); } catch (cause) { this.#recordUnknown(cause); }
@@ -394,7 +505,7 @@ export function registerLinuxControlRoutes(ctx, control) {
       else {
         // 202: accepted, may still be running. 200: discardRetained has finished.
         const body = await readJson(req), status = await control.command(body);
-        reply(body.action === 'discardRetained' ? 200 : 202, status);
+        reply(['discardRetained', 'backup', 'exportBackup', 'refreshVault', 'importPackage', 'removePackage', 'applyPackages'].includes(body.action) ? 200 : 202, status);
       }
     } catch (cause) {
       const status = cause.status ?? (cause instanceof TypeError ? 400 : 409);

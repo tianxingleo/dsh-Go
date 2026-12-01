@@ -1,5 +1,5 @@
 import { isMainThread } from 'node:worker_threads';
-import { isAbsolute, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 
 const path = value => typeof value === 'string' && isAbsolute(value) && value !== '/' &&
   !value.includes('\0') && resolve(value) === value;
@@ -9,7 +9,7 @@ const host = isMainThread && (process.platform === 'openharmony' || globalThis[S
 const directory = host ? process.env.DSH_GO_OHOS_LINUX_DIRECTORY : undefined;
 const nativeLibraryDirectory = host ? process.env.DSH_GO_OHOS_NATIVE_LIBRARY_DIR : undefined;
 const captured = path(directory) && path(nativeLibraryDirectory)
-  ? Object.freeze({ directory, nativeLibraryDirectory }) : undefined;
+  ? Object.freeze({ directory, nativeLibraryDirectory, vault: join(dirname(directory), 'linux-vault') }) : undefined;
 let lockExclusive;
 if (host) {
   try {

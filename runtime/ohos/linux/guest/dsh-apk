@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+prefix=/workspace/.local/share/dsh-packages/current/apk
+if [ "$#" -eq 0 ] || [ ! -d "$prefix" ]; then
+    printf >&2 'Usage: dsh-apk COMMAND [ARG...] with an installed offline APK bundle\n'
+    exit 2
+fi
+case "$1" in */*|.*) exit 2 ;; esac
+export LD_LIBRARY_PATH="$prefix/lib:$prefix/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+for directory in "$prefix/bin" "$prefix/sbin" "$prefix/usr/bin" "$prefix/usr/sbin"; do
+    if [ -x "$directory/$1" ]; then
+        command="$directory/$1"
+        shift
+        exec "$command" "$@"
+    fi
+done
+exit 127

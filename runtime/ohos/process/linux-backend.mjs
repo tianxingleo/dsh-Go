@@ -91,7 +91,7 @@ export class LinuxCommandBackend {
 
   #environment(env = {}) {
     const passed = Object.entries(env).filter(([key, value]) => value !== undefined && !hostOnly.test(key));
-    return { PATH: '/workspace/.local/bin:/usr/local/bin:/usr/bin:/bin', HOME: '/workspace', TMPDIR: this.temporaryRoot,
+    return { PATH: '/workspace/.local/bin:/usr/local/bin:/usr/bin:/bin', HOME: '/workspace', TMPDIR: '/tmp',
       LANG: 'C.UTF-8', PIP_BREAK_SYSTEM_PACKAGES: '1', ...Object.fromEntries(passed) };
   }
 
