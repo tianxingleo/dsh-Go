@@ -94,7 +94,10 @@ def apply(cache):
             temp = temporary / "tmp"
             temp.mkdir()
             subprocess.run([
-                sys.executable, "-I", "-m", "pip", "install", "--disable-pip-version-check",
+                sys.executable, "-I", "-c",
+                "import runpy,sys; sys.path[0:0]=['/opt/dsh-toolbox/site',"
+                "'/workspace/.local/share/dsh-toolbox/site'];runpy.run_module('pip',run_name='__main__')",
+                "install", "--disable-pip-version-check",
                 "--no-index", "--only-binary=:all:", "--no-cache-dir", "--ignore-installed",
                 "--find-links", str(files), "--target", str(temporary / "python"), *map(str, wheels),
             ], check=True, cwd=temporary, env={**os.environ, "TMPDIR": str(temp)})

@@ -65,7 +65,7 @@ export async function backUpDisk(vault, source, record) {
     const file = await open(join(staging, 'disk.json'), 'wx', 0o600);
     try {
       await file.writeFile(JSON.stringify({ id, created: Date.now(), instance: record.persistentInstanceId,
-        assetIdentity: record.assetIdentity, bytes: record.target.bytes, sha256: sha }) + '\n');
+        assetIdentity: record.assetIdentity, assetComponents: record.assetComponents, bytes: record.target.bytes, sha256: sha }) + '\n');
       await file.sync();
     } finally { await file.close(); }
     await syncDirectory(staging);
@@ -86,7 +86,7 @@ async function diskReceipt(root, id) {
   const file = await open(join(parent, 'disk.json'), constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
     const info = await file.stat();
-    if (!info.isFile() || info.size > 1024) throw fail('ERR_OHOS_LINUX_BACKUP_INTEGRITY', 'Invalid backup record');
+      if (!info.isFile() || info.size > 8192) throw fail('ERR_OHOS_LINUX_BACKUP_INTEGRITY', 'Invalid backup record');
     const value = JSON.parse(await file.readFile('utf8'));
     if (value.id !== id || !uuid.test(value.instance) || !sha256.test(value.assetIdentity) ||
         !sha256.test(value.sha256) || !Number.isSafeInteger(value.created) ||
@@ -104,10 +104,10 @@ export async function listDiskBackups(vault) {
   return records.sort((a, b) => b.created - a.created);
 }
 
-export async function restoreDisk(vault, id, identities, destination, signal) {
+export async function restoreDisk(vault, id, compatible, destination, signal) {
   const root = await disks(vault);
   const value = await diskReceipt(root, id);
-  if (!identities.includes(value.assetIdentity)) throw fail('ERR_OHOS_LINUX_ASSET_GENERATION', 'Backup uses an unsupported Linux generation');
+  if (!compatible(value)) throw fail('ERR_OHOS_LINUX_ASSET_GENERATION', 'Backup uses an unsupported Linux generation');
   const source = await open(join(root, id, 'disk.ext4'), constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
     const info = await source.stat();
@@ -130,7 +130,7 @@ export async function exportDisk(vault, id, workspace) {
   }
   const stage = await mkdtemp(join(destination, '.pending-'));
   try {
-    await restoreDisk(vault, id, [record.assetIdentity], join(stage, 'disk.ext4'));
+    await restoreDisk(vault, id, value => value.assetIdentity === record.assetIdentity, join(stage, 'disk.ext4'));
     const file = await open(join(stage, 'disk.json'), 'wx', 0o600);
     try { await file.writeFile(JSON.stringify(record) + '\n'); await file.sync(); } finally { await file.close(); }
     await syncDirectory(stage);

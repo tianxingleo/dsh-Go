@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Build-machine-only image assembler. No extraction/mke2fs inside the App."""
-import argparse,gzip,hashlib,importlib.util,io,json,os,pathlib,shutil,subprocess,tarfile
+import argparse,gzip,hashlib,importlib.util,io,json,os,pathlib,shutil,subprocess,tarfile,uuid
 P=pathlib.Path;ROOT=P(__file__).resolve().parents[2]
 p=argparse.ArgumentParser();p.add_argument('--diskimage',type=P,required=True);p.add_argument('--alpine',type=P,required=True);p.add_argument('--tools-root',type=P,required=True);p.add_argument('--fs-tools-root',type=P,required=True);p.add_argument('--agent',type=P,required=True);p.add_argument('--toolbox',type=P);p.add_argument('--output',type=P,required=True);a=p.parse_args()
 def sha(f):
@@ -28,19 +28,29 @@ for directory in ('lib','usr/lib'):
 with tarfile.open(a.diskimage) as t:
  for name in ['bbl64.bin','kernel-riscv64.bin']:(image/name).write_bytes(t.extractfile('diskimage-linux-riscv-2018-09-23/'+name).read())
 commands=[]
+build_epoch=1767225600
+for entry in [root,*root.rglob('*')]:
+ os.utime(entry,(build_epoch,build_epoch),follow_symlinks=False)
 for name,tree in [('bootstrap.ext4',root),('empty.ext4',None)]:
  target=image/name
  with target.open('wb') as f:f.truncate(512*1024*1024)
- argv=['mke2fs','-q','-t','ext4','-O','^metadata_csum_seed,^orphan_file']+(['-d',str(tree)] if tree else [])+[str(target)]
- r=subprocess.run(argv,capture_output=True);commands.append({'argv':argv,'exitCode':r.returncode});(out/(name+'.stderr')).write_bytes(r.stderr);assert r.returncode==0
+ identifier=str(uuid.uuid5(uuid.NAMESPACE_URL,'https://github.com/ccch1mneyyy/dsh-Go/linux/'+name))
+ argv=['mke2fs','-q','-t','ext4','-O','^metadata_csum_seed,^orphan_file','-U',identifier,
+       '-E',f'root_owner=0:0,lazy_itable_init=0,lazy_journal_init=0,hash_seed={identifier}']+(['-d',str(tree)] if tree else [])+[str(target)]
+ r=subprocess.run(argv,capture_output=True,env={**os.environ,'E2FSPROGS_FAKE_TIME':str(build_epoch)})
+ commands.append({'argv':argv,'exitCode':r.returncode});(out/(name+'.stderr')).write_bytes(r.stderr);assert r.returncode==0,r.stderr
  with target.open('rb') as src,(image/(name+'.gz')).open('wb') as dst:
   with gzip.GzipFile(fileobj=dst,filename='',mtime=0,mode='wb') as z:shutil.copyfileobj(src,z)
 # Guest system files belong to root whatever account runs this build.
-def rooted(info):info.uid=info.gid=0;info.uname=info.gname='root';return info
+def rooted(info):
+ info.uid=info.gid=0;info.uname=info.gname='root';info.mtime=build_epoch
+ info.pax_headers={key:value for key,value in info.pax_headers.items() if key not in ('atime','mtime','ctime')}
+ return info
 def text_file(t,path,data,mode=0o644):
  data=data.encode();info=rooted(tarfile.TarInfo(path));info.size=len(data);info.mode=mode
  t.addfile(info,io.BytesIO(data))
-with tarfile.open(image/'tools.block','w:gz',dereference=False) as t:
+with (image/'tools.block').open('wb') as output, gzip.GzipFile(fileobj=output,filename='',mode='wb',mtime=0) as stream, \
+     tarfile.open(fileobj=stream,mode='w|',dereference=False) as t:
  for f in sorted(a.tools_root.iterdir()):t.add(f,arcname=f.name,filter=rooted)
  t.add(a.agent,arcname='usr/local/lib/dsh/guest-agent.py',filter=rooted)
  info=rooted(t.gettarinfo(str(ROOT/'runtime/ohos/linux/guest/agent-init.sh'),arcname='sbin/dsh-init'));info.mode=0o755

@@ -67,6 +67,7 @@ export class LinuxInstallationOwner {
         await checkedDirectory(dirname(persistentCache));await checkedDirectory(persistentCache);
         if(store.existing)await retainLegacyLinuxBase(persistentCache,this.#attempt,manifest.archive,signal);
       }
+      if(!store.existing)await mkdir(join(this.#attempt,'spill'),{mode:0o700});
       if(store.existing||store.storageMode){
         this.state='resuming';this.#progress(store.storageMode?'recovery-check':'resume-start');
         if(store.storageMode){
@@ -81,7 +82,6 @@ export class LinuxInstallationOwner {
         images=await prepareLinuxImages({directory:this.#attempt,bootstrap:manifest.bootstrap,empty:manifest.empty,archive:{path:base.path,bytes:manifest.archive.bytes,sha256:manifest.archive.sha256},signal,onProgress:event=>this.#progress(event.stage,event)});
         await store.prepared(images.target);
         for(const name of ['bios','kernel','tools'])await copyAsset(manifest[name],paths[name],signal);
-        await mkdir(join(this.#attempt,'spill'),{mode:0o700});
       }
       const direct=store.existing&&!store.storageMode;
       const storage=store.storageMode??(!store.existing&&store.size>manifest.empty.expandedBytes?'install-grow':null);
@@ -89,7 +89,7 @@ export class LinuxInstallationOwner {
         ...(direct?{drive0:{file:store.target}}:{drive0:{file:images.bootstrap,readOnly:true},drive1:{file:images.archive??paths.tools,readOnly:true},drive2:{file:store.target},drive3:{file:paths.tools,readOnly:true}}),eth0:{driver:'user'},
         // App-owned host directories over virtio-9p; each job mounts only its own.
         ...Object.fromEntries(exports.map((item,index)=>['fs'+index,{tag:item.tag,file:item.path}]))};
-      const configPath=await store.config(store.existing?'resume.cfg':'guest.cfg',config);
+      const configPath=await store.config(store.existing||store.storageMode?'resume.cfg':'guest.cfg',config);
       signal.throwIfAborted();
       // Consuming clean is a confirmed file+directory commit BEFORE native can
       // open the writable target. A crashed process leaves booting, never clean.

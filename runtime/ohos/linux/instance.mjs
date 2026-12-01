@@ -27,7 +27,7 @@ export function cleanGuestClose(value, epoch) {
 const cleanNative = value => value?.joined === true && value.retirementError === false && [-3, -4].includes(value.apiResult) &&
   (value.fdRetirement === undefined || value.fdRetirement?.retired === true);
 
-function assetIdentity(manifest) {
+function assetComponents(manifest) {
   const roles = {};
   for (const key of ['bios', 'kernel', 'tools', 'bootstrap', 'empty', 'archive']) {
     const item = manifest[key];
@@ -38,23 +38,41 @@ function assetIdentity(manifest) {
       Object.assign(roles[key], { expandedBytes: item.expandedBytes, expandedSha256: item.expandedSha256 });
     }
   }
-  return createHash('sha256').update(JSON.stringify(roles)).digest('hex');
+  return roles;
 }
 
-function decode(text, expected, compatible, repair) {
+const assetIdentity = components => createHash('sha256').update(JSON.stringify(components)).digest('hex');
+function compatibleFamily(components, expected) {
+  return components && expected && ['bios', 'kernel', 'archive'].every(role =>
+    components[role].sha256 === expected[role].sha256 && components[role].bytes === expected[role].bytes);
+}
+
+function decode(text, expected, compatible, repair, components) {
   let value;
   try { value = JSON.parse(text); }
   catch (cause) { throw fail('ERR_OHOS_LINUX_INSTANCE_CORRUPT', 'Linux instance record is not valid JSON', cause); }
-  if (!exact(value, ['version', 'persistentInstanceId', 'state', 'epoch', 'assetIdentity', 'root', 'instance', 'target', 'guestClose', 'native']) ||
-      value.version !== 2 || typeof value.persistentInstanceId !== 'string' || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value.persistentInstanceId) ||
+  const fields = ['version', 'persistentInstanceId', 'state', 'epoch', 'assetIdentity', 'root', 'instance', 'target', 'guestClose', 'native'];
+  if (value?.version === 3) fields.push('assetComponents');
+  if (!exact(value, fields) ||
+      ![2, 3].includes(value.version) || typeof value.persistentInstanceId !== 'string' || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value.persistentInstanceId) ||
       !['preparing', 'booting', 'active', 'clean'].includes(value.state) || !hex(value.epoch) || !hex(value.assetIdentity) ||
       !inode(value.root) || !inode(value.instance) || text !== JSON.stringify(value) + '\n') {
     throw fail('ERR_OHOS_LINUX_INSTANCE_CORRUPT', 'Unsupported or ambiguous Linux instance record');
   }
+  if (value.version === 3) {
+    try {
+      const parsed = assetComponents(value.assetComponents);
+      if (assetIdentity(parsed) !== value.assetIdentity ||
+          JSON.stringify(parsed) !== JSON.stringify(value.assetComponents)) throw new TypeError();
+    } catch (cause) {
+      throw fail('ERR_OHOS_LINUX_INSTANCE_CORRUPT', 'The asset fingerprint does not match its recorded components', cause);
+    }
+  }
   if (value.state !== 'clean' && (!repair || !['booting', 'active'].includes(value.state))) {
     throw fail('ERR_OHOS_LINUX_RECOVERY_REQUIRED', 'The retained Linux instance has no confirmed clean close; automatic overwrite is forbidden');
   }
-  if (expected !== undefined && value.assetIdentity !== expected && !compatible.includes(value.assetIdentity)) {
+  if (expected !== undefined && value.assetIdentity !== expected && !compatible.includes(value.assetIdentity) &&
+      !compatibleFamily(value.assetComponents, components)) {
     throw fail('ERR_OHOS_LINUX_ASSET_GENERATION', 'Retained Linux instance belongs to an unsupported asset generation');
   }
   if (!exact(value.target, ['name', 'bytes', 'dev', 'ino']) || !targetName.test(value.target.name) ||
@@ -126,7 +144,8 @@ async function removeDiscarded(fs, directory, names, verifyRoot, root) {
 export async function openLinuxInstance({ directory, manifest, lockExclusive, diskBytes, repair = false,
   compatible = [], signal, vault, restore }, { fs = promises } = {}) {
   checkRoot(directory, lockExclusive);
-  const expected = assetIdentity(manifest);
+  const components = assetComponents(manifest);
+  const expected = assetIdentity(components);
   const seedBytes = manifest.empty.expandedBytes;
   if (diskBytes !== undefined && (!validSize(diskBytes) || diskBytes < seedBytes)) throw new TypeError('Invalid Linux disk capacity');
   let root, lock, instance, target, rootInfo, instanceInfo, targetInfo, record, path, verifyRoot, existing = false;
@@ -173,7 +192,12 @@ export async function openLinuxInstance({ directory, manifest, lockExclusive, di
     await verify();
     let bytes = record.target?.bytes;
     if (restore) {
-      const restored = await restoreDisk(vault, restore, [expected, ...compatible], output, signal);
+      const restored = await restoreDisk(vault, restore, receipt => {
+        if ([expected, ...compatible].includes(receipt.assetIdentity)) return true;
+        if (!receipt.assetComponents) return false;
+        const parsed = assetComponents(receipt.assetComponents);
+        return assetIdentity(parsed) === receipt.assetIdentity && compatibleFamily(parsed, components);
+      }, output, signal);
       bytes = restored.bytes;
     } else {
       await copyDisk(target, output, bytes, undefined, signal);
@@ -209,7 +233,7 @@ export async function openLinuxInstance({ directory, manifest, lockExclusive, di
         file = await fs.open(join(path, 'instance.json'), constants.O_RDONLY | constants.O_NOFOLLOW);
         const info = await file.stat({ bigint: true });
         if (!privateFile(info) || info.size > 8192n) throw fail('ERR_OHOS_LINUX_INSTANCE_CORRUPT', 'Linux record is not a bounded private file');
-        record = decode(await file.readFile('utf8'), restore ? undefined : expected, compatible, repair || !!restore);
+        record = decode(await file.readFile('utf8'), restore ? undefined : expected, compatible, repair || !!restore, components);
       } catch (cause) {
         if (cause.code === 'ENOENT') throw fail('ERR_OHOS_LINUX_RETAINED_INSTANCE', 'An older or incomplete Linux instance cannot be promoted to clean', cause);
         throw cause;
@@ -234,8 +258,8 @@ export async function openLinuxInstance({ directory, manifest, lockExclusive, di
         } finally { await file.close(); }
       }
     } else {
-      record = { version: 2, persistentInstanceId: randomUUID(), state: 'preparing', epoch: randomBytes(32).toString('hex'), assetIdentity: expected,
-        root: identity(rootInfo), instance: identity(instanceInfo), target: null, guestClose: null, native: null };
+      record = { version: 3, persistentInstanceId: randomUUID(), state: 'preparing', epoch: randomBytes(32).toString('hex'), assetIdentity: expected,
+        root: identity(rootInfo), instance: identity(instanceInfo), target: null, guestClose: null, native: null, assetComponents: components };
       await persist(record); await root.sync();
       if (restore) await prepareCandidate();
     }
@@ -284,7 +308,7 @@ export async function openLinuxInstance({ directory, manifest, lockExclusive, di
         // Once a new record may be visible, retiring code must keep its target
         // even when the directory sync reports an error.
         candidateActive = true;
-        await persist({ ...record, assetIdentity: expected, state: 'active', epoch, guestClose: null, native: null,
+        await persist({ ...record, version: 3, assetIdentity: expected, assetComponents: components, state: 'active', epoch, guestClose: null, native: null,
           target: { name: candidateName, bytes: Number(candidateInfo.size), ...identity(candidateInfo) } });
       }
     },

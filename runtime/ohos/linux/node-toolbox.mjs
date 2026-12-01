@@ -1,5 +1,5 @@
 import { constants, createReadStream, closeSync, mkdirSync, openSync, writeSync } from 'node:fs';
-import { lstat, mkdir, mkdtemp, open, realpath, rename, rm } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, open, realpath, rename, rm, rmdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { nodeBundle, nodeBundleHash, packageEntries } from './packages.mjs';
@@ -57,7 +57,7 @@ export async function restoreNodeToolbox(vault, workspace) {
     if (opened.size) throw new Error('Node toolbox archive is incomplete');
     await mkdir(target, { mode: 0o700 });
     try { await rename(stage, target); }
-    catch (error) { await rm(target, { recursive: false, force: true }).catch(() => {}); throw error; }
+    catch (error) { await rmdir(target).catch(() => {}); throw error; }
   } finally {
     for (const file of opened) closeSync(file);
     await source.close();
