@@ -10,7 +10,7 @@ import hilog from '@ohos.hilog';
 import { RuntimeChannelError } from './RuntimeCore';
 import { RuntimeController } from './RuntimeController';
 import { LinuxRunRequest } from './LinuxControl';
-import type { LinuxProxyConfiguration } from './LinuxControl';
+import type { LinuxManagementRequest, LinuxProxyConfiguration } from './LinuxControl';
 import { ManagedSkillOwner } from './ManagedSkillService';
 import { PhoneBridge } from '../phone/PhoneBridge';
 import type { HostPhoneKey } from 'libdsh_host.so';
@@ -194,7 +194,7 @@ export class RuntimePlugin implements FlutterPlugin, MethodCallHandler, StreamHa
         }
       });
       const mode = values.get('mode');
-      if (typeof mode !== 'string' || !['inherit', 'direct', 'manual'].includes(mode)) {
+      if (typeof mode !== 'string' || !['inherit', 'direct', 'manual', 'local'].includes(mode)) {
         throw new RuntimeChannelError('ohos_linux_arguments', 'Linux 代理模式无效。');
       }
       const proxy: LinuxProxyConfiguration = { mode: mode };
@@ -205,6 +205,37 @@ export class RuntimePlugin implements FlutterPlugin, MethodCallHandler, StreamHa
     }
     // User-confirmed in the app; deletes only the retained Linux instance.
     if (call.method === 'discardLinuxRetained') { result.success(await controller.discardLinuxRetained()); return; }
+    if (call.method === 'manageLinux') {
+      const action: Any = call.argument('action');
+      if (typeof action !== 'string' ||
+          !['refreshVault', 'backup', 'recover', 'restoreBackup', 'exportBackup', 'setResources', 'importPackage', 'removePackage', 'applyPackages'].includes(action)) {
+        throw new RuntimeChannelError('ohos_linux_arguments', '无效的 Linux 存储操作。');
+      }
+      const request: LinuxManagementRequest = { action: action };
+      if (action === 'setResources') {
+        const memory: Any = call.argument('memoryMiB');
+        const disk: Any = call.argument('diskMiB');
+        if (typeof memory !== 'number' || (disk !== null && typeof disk !== 'number')) {
+          throw new RuntimeChannelError('ohos_linux_arguments', '无效的 Linux 容量。');
+        }
+        request.memoryMiB = memory;
+        request.diskMiB = disk;
+      } else if (action === 'restoreBackup' || action === 'exportBackup') {
+        const id: Any = call.argument('backupId');
+        if (typeof id !== 'string') throw new RuntimeChannelError('ohos_linux_arguments', '无效的 Linux 备份。');
+        request.backupId = id;
+      } else if (action === 'importPackage' || action === 'removePackage') {
+        const name: Any = call.argument('name');
+        if (typeof name !== 'string') throw new RuntimeChannelError('ohos_linux_arguments', '无效的 Linux 软件包名。');
+        request.name = name;
+        if (action === 'importPackage') {
+          const sha: Any = call.argument('sha256');
+          if (typeof sha !== 'string') throw new RuntimeChannelError('ohos_linux_arguments', '无效的 Linux 软件包校验值。');
+          request.sha256 = sha;
+        }
+      }
+      result.success(await controller.manageLinux(request)); return;
+    }
     if (call.method === 'runLinuxPrivateGuest') {
       const instance: Any = call.argument('instanceId'); const attempt: Any = call.argument('attemptId');
       const id: Any = call.argument('requestId'); const argv: Any = call.argument('argv');
