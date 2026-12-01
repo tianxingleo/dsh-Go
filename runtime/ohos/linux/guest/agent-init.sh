@@ -9,6 +9,11 @@ ip link set lo up
 ip link set eth0 up
 ip addr add 10.0.2.15/24 dev eth0
 ip route add default via 10.0.2.2
+# Slirp exposes the active host resolver through its virtual DNS address.
+if [ ! -e /etc/resolv.conf ] && [ ! -L /etc/resolv.conf ]; then
+    (umask 022; set -C; printf 'nameserver 10.0.2.3\n' > /etc/resolv.conf) ||
+        echo 'dsh-init: could not initialize /etc/resolv.conf' >&2
+fi
 hostname dsh-guest
 epoch=
 for arg in $(cat /proc/cmdline); do
