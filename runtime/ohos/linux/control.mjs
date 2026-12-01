@@ -80,6 +80,7 @@ export class LinuxControl {
   #failed = false; #unknown = false; #lastError = null; #progress = null; #retirement = null;
   #job; #nextRequestId = 1; #lastRequestDigest; #routed = null; #exports = Object.freeze([]);
   #proxy = new LinuxProxyPolicy();
+  #localProxy; #localProxyOpening; #proxyChoice = 0;
 
   constructor({ hostPaths, assetsDirectory } = {}, internals = {}) {
     this.#paths = hostPaths; this.#assets = assetsDirectory;
@@ -141,11 +142,31 @@ export class LinuxControl {
       this.#setEnabled(body.enabled);
     } else if (body.action === 'setProxy') {
       if (this.#closing) throw fail('ERR_OHOS_LINUX_CLOSED', 'Final shutdown already started');
+      if (body.proxy?.mode === 'local') return this.#enableLocalProxy(body.proxy);
       this.#proxy.set(body.proxy);
+      this.#proxyChoice++;
     } else if (body.action === 'runPrivateGuest') this.#run(body);
     // The only action that completes before replying: a promise of the status.
     else if (body.action === 'discardRetained') return this.#discard();
     else this.shutdown();
+    return this.status();
+  }
+  async #enableLocalProxy(configuration) {
+    if (Object.keys(configuration).length !== 1) throw requestError('Invalid host proxy configuration');
+    const choice = ++this.#proxyChoice;
+    this.#localProxyOpening ??= import('./local-proxy.mjs')
+      .then(module => module.openLinuxLocalProxy())
+      .then(proxy => this.#localProxy = proxy)
+      .catch(cause => {
+        this.#localProxyOpening = undefined;
+        throw Object.assign(fail('ERR_OHOS_LINUX_PROXY_START', 'The Linux host proxy could not start'), { cause });
+      });
+    const local = await this.#localProxyOpening;
+    if (this.#closing) {
+      local.close();
+      throw fail('ERR_OHOS_LINUX_CLOSED', 'Final shutdown already started');
+    }
+    if (choice === this.#proxyChoice) this.#proxy.set(configuration, local.url);
     return this.status();
   }
   #progressEvent(event) {
@@ -329,7 +350,8 @@ export class LinuxControl {
       if (!this.#shutdownComplete) this.#recordUnknown(fail('ERR_OHOS_LINUX_UNKNOWN', 'Native resource retirement was not confirmed'));
       this.#phase = 'stopped';
       return this.status();
-    })().catch(cause => { this.#recordUnknown(cause); return this.status(); });
+    })().catch(cause => { this.#recordUnknown(cause); return this.status(); })
+      .finally(() => this.#localProxy?.close());
     return this.#shutdownPromise;
   }
 }

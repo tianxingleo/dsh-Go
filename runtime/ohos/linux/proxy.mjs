@@ -55,12 +55,18 @@ function inheritedAddress(value) {
   if (!['http:', 'https:'].includes(url.protocol)) return value;
   return guestAddress(url);
 }
-function normalize(value) {
+function normalize(value, localAddress) {
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
-      !['inherit', 'direct', 'manual'].includes(value.mode) ||
+      !['inherit', 'direct', 'manual', 'local'].includes(value.mode) ||
       Object.keys(value).some(key => !['mode', 'httpProxy', 'httpsProxy', 'noProxy'].includes(key))) throw configError();
   if (value.mode !== 'manual') {
     if (Object.keys(value).some(key => key !== 'mode')) throw configError();
+    if (value.mode === 'local') {
+      if (!localAddress) throw configError();
+      const url = proxyUrl(localAddress);
+      // This dedicated listener also handles the configured domestic mirrors.
+      return Object.freeze({ mode: 'local', httpProxy: url, httpsProxy: url, noProxy: 'localhost,127.0.0.1,::1' });
+    }
     return Object.freeze({ mode: value.mode });
   }
   for (const key of ['httpProxy', 'httpsProxy', 'noProxy']) {
@@ -83,8 +89,8 @@ export function withoutInheritedProxy(env) {
 export class LinuxProxyPolicy {
   #configuration = Object.freeze({ mode: 'inherit' });
   #revision = 0;
-  set(value) {
-    const next = normalize(value);
+  set(value, localAddress) {
+    const next = normalize(value, localAddress);
     if (JSON.stringify(next) === JSON.stringify(this.#configuration)) return;
     if (this.#revision >= Number.MAX_SAFE_INTEGER) throw failure('ERR_OHOS_LINUX_PROXY_REVISION');
     this.#configuration = next; this.#revision++;
@@ -92,9 +98,9 @@ export class LinuxProxyPolicy {
   status() {
     const value = this.#configuration, inherited = value.mode === 'inherit' ? parentProxy() : undefined;
     return { source: value.mode, revision: this.#revision,
-      httpConfigured: value.mode === 'manual' ? !!value.httpProxy :
+      httpConfigured: value.mode === 'manual' || value.mode === 'local' ? !!value.httpProxy :
         value.mode === 'inherit' && [inherited.http_proxy, inherited.HTTP_PROXY, inherited.all_proxy, inherited.ALL_PROXY].some(nonempty),
-      httpsConfigured: value.mode === 'manual' ? !!value.httpsProxy :
+      httpsConfigured: value.mode === 'manual' || value.mode === 'local' ? !!value.httpsProxy :
         value.mode === 'inherit' && [inherited.https_proxy, inherited.HTTPS_PROXY, inherited.all_proxy, inherited.ALL_PROXY].some(nonempty) };
   }
   forRequest(explicit) {
@@ -106,7 +112,7 @@ export class LinuxProxyPolicy {
     // Publish all aliases, including undefined removals, so backend inheritance
     // cannot reintroduce an old fallback after this per-request snapshot.
     const proxy = Object.fromEntries(names.map(key => [key, undefined]));
-    if (value.mode === 'manual') {
+    if (value.mode === 'manual' || value.mode === 'local') {
       proxy.http_proxy = proxy.HTTP_PROXY = value.httpProxy;
       proxy.https_proxy = proxy.HTTPS_PROXY = value.httpsProxy;
       proxy.no_proxy = proxy.NO_PROXY = value.noProxy;
