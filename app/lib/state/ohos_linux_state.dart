@@ -55,6 +55,8 @@ final ohosLinuxSecretsProvider = Provider<AppSecureStorage>((ref) => const AppSe
 class OhosLinuxController extends Notifier<OhosLinuxView> {
   static const wantedKey = 'ohos_linux_wanted';
   static const proxyKey = 'ohos.linux.proxy';
+  static const memoryKey = 'ohos_linux_memory_mib';
+  static const diskKey = 'ohos_linux_disk_mib';
   static const _poll = Duration(seconds: 1);
 
   Timer? _timer;
@@ -84,6 +86,27 @@ class OhosLinuxController extends Notifier<OhosLinuxView> {
 
   /// Asks the engine where Linux stands; keeps asking while it is on the move.
   Future<void> refresh() => _run(_runtime.getStatus);
+
+  Future<void> manage(String action, [Map<String, Object?> fields = const {}]) => _run(() async {
+    final snapshot = await _runtime.manage(action, fields);
+    if (action == 'restoreBackup' || action == 'recover') {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(wantedKey, true);
+    }
+    return snapshot;
+  });
+
+  Future<void> setResources(int memory, int? disk) => _run(() async {
+    final snapshot = await _runtime.manage('setResources', {'memoryMiB': memory, 'diskMiB': disk});
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(memoryKey, memory);
+    if (disk == null) {
+      await prefs.remove(diskKey);
+    } else {
+      await prefs.setInt(diskKey, disk);
+    }
+    return snapshot;
+  });
 
   /// The switch. Turning on applies the saved proxy first, so the first job
   /// already uses it.
@@ -126,6 +149,10 @@ class OhosLinuxController extends Notifier<OhosLinuxView> {
     state = state.copyWith(proxy: proxy);
     final prefs = await SharedPreferences.getInstance();
     final wanted = prefs.getBool(wantedKey) ?? false;
+    final memory = prefs.getInt(memoryKey), disk = prefs.getInt(diskKey);
+    if (memory != null || disk != null) {
+      await _run(() => _runtime.manage('setResources', {'memoryMiB': memory ?? 512, 'diskMiB': disk}));
+    }
     if (proxy.mode != OhosLinuxProxyMode.inherit) await _run(() => _runtime.setProxy(proxy));
     if (wanted) {
       await _run(() => _runtime.setEnabled(true));
@@ -164,6 +191,7 @@ OhosLinuxProxyConfiguration proxyFromJson(String raw) {
   String? text(Object? v) => v is String && v.isNotEmpty ? v : null;
   return switch (value['mode']) {
     'direct' => const OhosLinuxProxyConfiguration.direct(),
+    'local' => const OhosLinuxProxyConfiguration.local(),
     'manual' => OhosLinuxProxyConfiguration.manual(
       httpProxy: text(value['httpProxy']),
       httpsProxy: text(value['httpsProxy']),

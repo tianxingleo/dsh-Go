@@ -1,0 +1,53 @@
+--- a/slirp/slirp.c
++++ b/slirp/slirp.c
+@@ -97,6 +97,42 @@
+ 
+ #else
+ 
++#if defined(__OHOS__) && defined(TEMU_EMBED)
++#include <network/netmanager/net_connection.h>
++
++int get_dns_addr(struct in_addr *pdns_addr)
++{
++    static int initialized;
++    if (initialized && curtime - dns_addr_time < 1000) {
++        *pdns_addr = dns_addr;
++        return dns_addr.s_addr ? 0 : -1;
++    }
++
++    NetConn_NetHandle net = {0};
++    NetConn_ConnectionProperties properties = {0};
++    initialized = 1;
++    dns_addr_time = curtime;
++    dns_addr.s_addr = 0;
++    if (OH_NetConn_GetDefaultNet(&net) != 0 ||
++        OH_NetConn_GetConnectionProperties(&net, &properties) != 0)
++        return -1;
++
++    for (int i = 0; i < properties.dnsListSize && i < NETCONN_MAX_ADDR_SIZE; ++i) {
++        char address[sizeof(properties.dnsList[i].address)];
++        memcpy(address, properties.dnsList[i].address, sizeof(address));
++        address[sizeof(address) - 1] = '\0';
++        struct in_addr resolver;
++        if (inet_pton(AF_INET, address, &resolver) == 1 &&
++            resolver.s_addr && resolver.s_addr != INADDR_BROADCAST) {
++            dns_addr = resolver;
++            *pdns_addr = resolver;
++            return 0;
++        }
++    }
++    return -1;
++}
++#else
++
+ static struct stat dns_addr_stat;
+ 
+ int get_dns_addr(struct in_addr *pdns_addr)
+@@ -164,6 +200,7 @@
+     return 0;
+ }
+ 
++#endif
+ #endif
+ 
+ static void slirp_init_once(void)

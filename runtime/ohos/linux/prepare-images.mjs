@@ -30,22 +30,23 @@ function checking(bytes, sha, progress = () => {}) {
 
 // HAP-build-time seeds are plain gzip-compressed disk files. No tar extraction,
 // links, executable tools or guest code run in the App's host filesystem.
-export async function prepareLinuxImages({ directory, bootstrap, empty, archive, signal, onProgress = () => {} }) {
-  if (!isAbsolute(directory) || [bootstrap, empty, archive].some(item =>
+export async function prepareLinuxImages({ directory, bootstrap, empty, archive, recovery = false, signal, onProgress = () => {} }) {
+  if (!isAbsolute(directory) || (recovery ? [bootstrap] : [bootstrap, empty, archive]).some(item =>
     !item || !isAbsolute(item.path) || !valid(item.bytes, item.sha256)) ||
-    [bootstrap, empty].some(item => !valid(item.expandedBytes, item.expandedSha256)) ||
-    archive.bytes > Number.MAX_SAFE_INTEGER - 511) throw error('ERR_OHOS_LINUX_IMAGE_MANIFEST');
+    (recovery ? [bootstrap] : [bootstrap, empty]).some(item => !valid(item.expandedBytes, item.expandedSha256)) ||
+    (!recovery && archive.bytes > Number.MAX_SAFE_INTEGER - 511)) throw error('ERR_OHOS_LINUX_IMAGE_MANIFEST');
   signal?.throwIfAborted();
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const staging = await mkdtemp(join(directory, '.prepare-'));
   try {
     const paths = { bootstrap: join(staging, 'bootstrap.ext4'), target: join(staging, 'target.ext4'), archive: join(staging, 'archive.block') };
-    for (const [stage, item] of [['bootstrap', bootstrap], ['target', empty]]) {
+    for (const [stage, item] of recovery ? [['bootstrap', bootstrap]] : [['bootstrap', bootstrap], ['target', empty]]) {
       signal?.throwIfAborted();
       await pipeline(source(item.path), checking(item.bytes, item.sha256), createGunzip(),
         checking(item.expandedBytes, item.expandedSha256, done => onProgress({ stage, done, total: item.expandedBytes })),
         createWriteStream(paths[stage], { flags: 'wx', mode: 0o600 }), { signal });
     }
+    if (recovery) return { state: 'prepared-recovery', directory: staging, bootstrap: paths.bootstrap };
     await pipeline(source(archive.path), checking(archive.bytes, archive.sha256,
       done => onProgress({ stage: 'archive', done, total: archive.bytes })),
       createWriteStream(paths.archive, { flags: 'wx', mode: 0o600 }), { signal });

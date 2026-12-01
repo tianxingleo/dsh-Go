@@ -7,6 +7,7 @@ import '../../l10n/l10n.dart';
 import '../../runtime/ohos_linux_runtime.dart';
 import '../../runtime/runtime_state.dart' show runtimeBridgeProvider;
 import '../../state/ohos_linux_state.dart';
+import 'linux_management_page.dart';
 import '../common/app_dialog.dart';
 import '../common/status_chip.dart';
 import '../shell/page_frame.dart';
@@ -122,6 +123,7 @@ class _LinuxEnvironmentPageState extends ConsumerState<LinuxEnvironmentPage> {
     'archive' || 'download' => l10n.linuxStageDownload,
     'bootstrap' || 'target' => l10n.linuxStageDisk,
     'boot-start' => l10n.linuxStageBoot,
+    'recovery-check' => l10n.linuxDiskCheck,
     'guest-install' => l10n.linuxStageTools,
     _ => l10n.linuxStateInstalling,
   };
@@ -239,11 +241,16 @@ class _LinuxEnvironmentPageState extends ConsumerState<LinuxEnvironmentPage> {
               chevron: false,
               onTap: canReinstall ? () => unawaited(_reinstall()) : null,
             ),
+            SettingsTile(
+              key: const ValueKey('linux-management'),
+              title: l10n.linuxManagementTitle,
+              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LinuxManagementPage())),
+            ),
           ],
         ),
         SettingsSection(
           title: l10n.linuxProxyTitle,
-          footer: Text(l10n.linuxProxyFooter),
+          footer: Text(proxy.mode == OhosLinuxProxyMode.local ? l10n.linuxProxyHostHint : l10n.linuxProxyFooter),
           children: [
             SettingsSegmentTile<OhosLinuxProxyMode>(
               key: const ValueKey('linux-proxy-mode'),
@@ -252,6 +259,7 @@ class _LinuxEnvironmentPageState extends ConsumerState<LinuxEnvironmentPage> {
                 PillSegment(OhosLinuxProxyMode.inherit, l10n.linuxProxyInherit),
                 PillSegment(OhosLinuxProxyMode.direct, l10n.linuxProxyDirect),
                 PillSegment(OhosLinuxProxyMode.manual, l10n.linuxProxyManual),
+                PillSegment(OhosLinuxProxyMode.local, l10n.linuxProxyHost),
               ],
               selected: proxy.mode,
               onChanged: view.busy
@@ -260,6 +268,7 @@ class _LinuxEnvironmentPageState extends ConsumerState<LinuxEnvironmentPage> {
                       OhosLinuxProxyMode.inherit => _linux.setProxy(const OhosLinuxProxyConfiguration.inherit()),
                       OhosLinuxProxyMode.direct => _linux.setProxy(const OhosLinuxProxyConfiguration.direct()),
                       OhosLinuxProxyMode.manual => _editManual(proxy, field: 'http'),
+                      OhosLinuxProxyMode.local => _linux.setProxy(const OhosLinuxProxyConfiguration.local()),
                     }),
             ),
             if (proxy.mode == OhosLinuxProxyMode.manual) ...[

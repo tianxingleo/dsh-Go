@@ -2,6 +2,7 @@ import { constants, createReadStream } from 'node:fs';
 import * as promises from 'node:fs/promises';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { isAbsolute, join, resolve } from 'node:path';
+import { backUpDisk, copyDisk, restoreDisk } from './vault.mjs';
 
 const fail = (code, message, cause) => Object.assign(new Error(message, { cause }), { code });
 const identity = info => ({ dev: String(info.dev), ino: String(info.ino) });
@@ -15,6 +16,9 @@ const hex = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 // Names an explicit discard gives entries it has taken out of the instance
 // namespace. Such an entry is garbage: never an instance, never resumed.
 const discarded = /^\.discard-[A-Za-z0-9_-]+$/;
+const targetName = /^(target|recovered-[a-f0-9]{32})\.ext4$/;
+const MiB = 1024 * 1024;
+const validSize = value => Number.isSafeInteger(value) && value > 0 && value % 512 === 0 && value <= 4096 * MiB;
 
 export function cleanGuestClose(value, epoch) {
   return exact(value, ['epoch', 'rootfsSync', 'syncMethod', 'syncScope']) && value.epoch === epoch &&
@@ -37,7 +41,7 @@ function assetIdentity(manifest) {
   return createHash('sha256').update(JSON.stringify(roles)).digest('hex');
 }
 
-function decode(text, expected) {
+function decode(text, expected, compatible, repair) {
   let value;
   try { value = JSON.parse(text); }
   catch (cause) { throw fail('ERR_OHOS_LINUX_INSTANCE_CORRUPT', 'Linux instance record is not valid JSON', cause); }
@@ -47,12 +51,18 @@ function decode(text, expected) {
       !inode(value.root) || !inode(value.instance) || text !== JSON.stringify(value) + '\n') {
     throw fail('ERR_OHOS_LINUX_INSTANCE_CORRUPT', 'Unsupported or ambiguous Linux instance record');
   }
-  if (value.state !== 'clean') throw fail('ERR_OHOS_LINUX_RECOVERY_REQUIRED', 'The retained Linux instance has no confirmed clean close; automatic overwrite is forbidden');
-  if (value.assetIdentity !== expected) throw fail('ERR_OHOS_LINUX_ASSET_GENERATION', 'Retained Linux instance belongs to a different asset generation');
-  if (!exact(value.target, ['name', 'bytes', 'dev', 'ino']) || value.target.name !== 'target.ext4' ||
-      !Number.isSafeInteger(value.target.bytes) || value.target.bytes <= 0 || !decimal(value.target.dev) || !decimal(value.target.ino) ||
-      !cleanGuestClose(value.guestClose, value.epoch) || !exact(value.native, ['joined', 'retirementError', 'apiResult']) || !cleanNative(value.native)) {
-    throw fail('ERR_OHOS_LINUX_INSTANCE_CORRUPT', 'Linux clean record lacks exact disk or close identity');
+  if (value.state !== 'clean' && (!repair || !['booting', 'active'].includes(value.state))) {
+    throw fail('ERR_OHOS_LINUX_RECOVERY_REQUIRED', 'The retained Linux instance has no confirmed clean close; automatic overwrite is forbidden');
+  }
+  if (expected !== undefined && value.assetIdentity !== expected && !compatible.includes(value.assetIdentity)) {
+    throw fail('ERR_OHOS_LINUX_ASSET_GENERATION', 'Retained Linux instance belongs to an unsupported asset generation');
+  }
+  if (!exact(value.target, ['name', 'bytes', 'dev', 'ino']) || !targetName.test(value.target.name) ||
+      !validSize(value.target.bytes) || !decimal(value.target.dev) || !decimal(value.target.ino) ||
+      (value.state === 'clean' && (!cleanGuestClose(value.guestClose, value.epoch) ||
+        !exact(value.native, ['joined', 'retirementError', 'apiResult']) || !cleanNative(value.native))) ||
+      (value.state !== 'clean' && (value.guestClose !== null || value.native !== null))) {
+    throw fail('ERR_OHOS_LINUX_INSTANCE_CORRUPT', 'Linux record lacks exact disk or close identity');
   }
   return value;
 }
@@ -113,27 +123,37 @@ async function removeDiscarded(fs, directory, names, verifyRoot, root) {
 // All paths are fixed below the host-captured private root. The real native
 // flock is held until retirement AND metadata handling finish; its inode is
 // never replaced. fs is injectable only for precise persistence fault tests.
-export async function openLinuxInstance({ directory, manifest, lockExclusive }, { fs = promises } = {}) {
+export async function openLinuxInstance({ directory, manifest, lockExclusive, diskBytes, repair = false,
+  compatible = [], signal, vault, restore }, { fs = promises } = {}) {
   checkRoot(directory, lockExclusive);
   const expected = assetIdentity(manifest);
+  const seedBytes = manifest.empty.expandedBytes;
+  if (diskBytes !== undefined && (!validSize(diskBytes) || diskBytes < seedBytes)) throw new TypeError('Invalid Linux disk capacity');
   let root, lock, instance, target, rootInfo, instanceInfo, targetInfo, record, path, verifyRoot, existing = false;
-  const handles = () => [target, instance, root, lock].filter(Boolean);
+  let candidate, candidateInfo, candidateName, candidateActive = false, storageMode, currentName = 'target.ext4';
+  const handles = () => [candidate, target, instance, root, lock].filter(Boolean);
+  async function assertDisk(name, handle, expectedInfo) {
+    const named = await fs.lstat(join(path, name), { bigint: true });
+    const held = await handle.stat({ bigint: true });
+    if (!privateFile(named) || !privateFile(held) || !same(named, expectedInfo) ||
+        !same(held, expectedInfo) || held.size !== expectedInfo.size) {
+      throw fail('ERR_OHOS_LINUX_TARGET_IDENTITY', 'Retained Linux target identity or size changed');
+    }
+  }
   async function verify() {
     await verifyRoot();
     await directoryIdentity(fs, path, instance, instanceInfo);
-    if (target) {
-      const named = await fs.lstat(join(path, 'target.ext4'), { bigint: true }), held = await target.stat({ bigint: true });
-      if (!privateFile(named) || !privateFile(held) || !same(named, targetInfo) || !same(held, targetInfo) || held.size !== BigInt(manifest.empty.expandedBytes)) throw fail('ERR_OHOS_LINUX_TARGET_IDENTITY', 'Retained Linux target identity or size changed');
-    }
+    if (target) await assertDisk(currentName, target, targetInfo);
+    if (candidate) await assertDisk(candidateName, candidate, candidateInfo);
   }
   async function bindTarget() {
-    const name = join(path, 'target.ext4');
+    const name = join(path, currentName);
     target = await fs.open(name, constants.O_RDONLY | constants.O_NOFOLLOW);
     targetInfo = await target.stat({ bigint: true });
-    if (!privateFile(targetInfo) || targetInfo.size !== BigInt(manifest.empty.expandedBytes) ||
-        (record.target && (!same(record.target, targetInfo) || record.target.bytes !== manifest.empty.expandedBytes))) throw fail('ERR_OHOS_LINUX_TARGET_IDENTITY', 'Linux target must be the original private ordinary disk file');
+    if (!privateFile(targetInfo) || targetInfo.size !== BigInt(record.target?.bytes ?? diskBytes ?? seedBytes) ||
+        (record.target && !same(record.target, targetInfo))) throw fail('ERR_OHOS_LINUX_TARGET_IDENTITY', 'Linux target must be the original private ordinary disk file');
     await verify();
-    return { name: 'target.ext4', bytes: Number(targetInfo.size), ...identity(targetInfo) };
+    return { name: currentName, bytes: Number(targetInfo.size), ...identity(targetInfo) };
   }
   async function write(name, value) {
     await verify();
@@ -147,6 +167,26 @@ export async function openLinuxInstance({ directory, manifest, lockExclusive }, 
     await instance.sync();
   }
   async function persist(next) { await write('instance.json', next); record = next; }
+  async function prepareCandidate() {
+    candidateName = 'recovered-' + randomBytes(16).toString('hex') + '.ext4';
+    const output = join(path, candidateName);
+    await verify();
+    let bytes = record.target?.bytes;
+    if (restore) {
+      const restored = await restoreDisk(vault, restore, [expected, ...compatible], output, signal);
+      bytes = restored.bytes;
+    } else {
+      await copyDisk(target, output, bytes, undefined, signal);
+    }
+    if (diskBytes !== undefined && diskBytes < bytes) throw fail('ERR_OHOS_LINUX_SHRINK', 'Linux disks cannot be shrunk');
+    storageMode = diskBytes > bytes ? 'grow' : 'repair';
+    candidate = await fs.open(output, constants.O_RDWR | constants.O_NOFOLLOW);
+    if (storageMode === 'grow') await candidate.truncate(diskBytes);
+    await candidate.sync();
+    candidateInfo = await candidate.stat({ bigint: true });
+    await verify();
+    await instance.sync();
+  }
   try {
     ({ root, lock, rootInfo, verifyRoot } = await lockRoot(fs, directory, lockExclusive));
     const listed = (await fs.readdir(directory)).filter(name => name !== '.lock');
@@ -169,20 +209,25 @@ export async function openLinuxInstance({ directory, manifest, lockExclusive }, 
         file = await fs.open(join(path, 'instance.json'), constants.O_RDONLY | constants.O_NOFOLLOW);
         const info = await file.stat({ bigint: true });
         if (!privateFile(info) || info.size > 8192n) throw fail('ERR_OHOS_LINUX_INSTANCE_CORRUPT', 'Linux record is not a bounded private file');
-        record = decode(await file.readFile('utf8'), expected);
+        record = decode(await file.readFile('utf8'), restore ? undefined : expected, compatible, repair || !!restore);
       } catch (cause) {
         if (cause.code === 'ENOENT') throw fail('ERR_OHOS_LINUX_RETAINED_INSTANCE', 'An older or incomplete Linux instance cannot be promoted to clean', cause);
         throw cause;
       } finally { if (file) await file.close(); }
       if (!same(record.root, rootInfo) || !same(record.instance, instanceInfo)) throw fail('ERR_OHOS_LINUX_DIRECTORY_IDENTITY', 'Retained Linux directory identity changed');
+      currentName = record.target.name;
       await bindTarget();
+      if (!restore && diskBytes !== undefined && diskBytes < record.target.bytes) throw fail('ERR_OHOS_LINUX_SHRINK', 'Linux disks cannot be shrunk');
+      if (restore || repair || diskBytes > record.target.bytes || record.assetIdentity !== expected || record.state !== 'clean') await prepareCandidate();
       // Mutable target bytes have no template checksum. Immutable boot copies
       // do, and are verified anew before a resumed VM opens any disk.
       for (const key of ['bios', 'kernel', 'tools']) {
-        const file = await fs.open(join(path, key + '.bin'), constants.O_RDONLY | constants.O_NOFOLLOW);
+        const file = await fs.open(storageMode || currentName !== 'target.ext4'
+          ? manifest[key].path : join(path, key + '.bin'), constants.O_RDONLY | constants.O_NOFOLLOW);
         try {
           const info = await file.stat({ bigint: true });
-          if (!privateFile(info) || info.size !== BigInt(manifest[key].bytes)) throw fail('ERR_OHOS_LINUX_IMAGE_INTEGRITY', 'Retained boot asset identity changed');
+          if (!(storageMode || currentName !== 'target.ext4' ? info.isFile() : privateFile(info)) ||
+              info.size !== BigInt(manifest[key].bytes)) throw fail('ERR_OHOS_LINUX_IMAGE_INTEGRITY', 'Retained boot asset identity changed');
           const hash = createHash('sha256');
           for await (const bytes of createReadStream('', { fd: file.fd, autoClose: false })) hash.update(bytes);
           if (hash.digest('hex') !== manifest[key].sha256) throw fail('ERR_OHOS_LINUX_IMAGE_INTEGRITY', 'Retained boot asset checksum changed');
@@ -192,9 +237,11 @@ export async function openLinuxInstance({ directory, manifest, lockExclusive }, 
       record = { version: 2, persistentInstanceId: randomUUID(), state: 'preparing', epoch: randomBytes(32).toString('hex'), assetIdentity: expected,
         root: identity(rootInfo), instance: identity(instanceInfo), target: null, guestClose: null, native: null };
       await persist(record); await root.sync();
+      if (restore) await prepareCandidate();
     }
   } catch (cause) {
     cause.linuxDataRetained = existing;
+    if (candidateName) await fs.unlink(join(path, candidateName)).catch(() => {});
     if (!existing && path) {
       try { await fs.rm(path, { recursive: true, force: true }); await root.sync(); }
       catch (cleanup) { cause.linuxDataRetained = true; cause.linuxCleanupError = cleanup; }
@@ -205,12 +252,21 @@ export async function openLinuxInstance({ directory, manifest, lockExclusive }, 
   return Object.freeze({
     directory: path, existing,
     persistentInstanceId: record.persistentInstanceId,
-    epoch: existing ? randomBytes(32).toString('hex') : record.epoch,
-    target: join(path, 'target.ext4'),
+    epoch: existing || candidate ? randomBytes(32).toString('hex') : record.epoch,
+    target: join(path, candidateName ?? currentName),
+    retainedTarget: existing ? join(path, currentName) : null,
+    storageMode,
+    size: candidateInfo ? Number(candidateInfo.size) : record.target?.bytes ?? diskBytes ?? seedBytes,
+    runtimeAssets: !!storageMode || currentName !== 'target.ext4',
     verify,
     async prepared(source) {
       if (existing) throw new TypeError('A retained target cannot be prepared again');
-      await verify(); await fs.rename(source, join(path, 'target.ext4'));
+      await verify();
+      if (diskBytes !== undefined && diskBytes > seedBytes) {
+        const disk = await fs.open(source, constants.O_RDWR | constants.O_NOFOLLOW);
+        try { await disk.truncate(diskBytes); await disk.sync(); } finally { await disk.close(); }
+      }
+      await fs.rename(source, join(path, 'target.ext4'));
       record = { ...record, target: await bindTarget() };
     },
     async config(name, value) {
@@ -218,10 +274,26 @@ export async function openLinuxInstance({ directory, manifest, lockExclusive }, 
       await write(name, value); return join(path, name);
     },
     async booting(epoch) {
-      if (!hex(epoch) || (existing && epoch === record.epoch) || !target) throw new TypeError('A fresh epoch and verified target are required');
-      await persist({ ...record, state: 'booting', epoch, guestClose: null, native: null });
+      if (!hex(epoch) || ((existing || candidate) && epoch === record.epoch) || (!target && !candidate)) throw new TypeError('A fresh epoch and verified target are required');
+      if (!candidate) await persist({ ...record, state: 'booting', epoch, guestClose: null, native: null });
     },
-    async active() { await persist({ ...record, state: 'active' }); },
+    async active(epoch) {
+      if (!candidate) await persist({ ...record, state: 'active' });
+      else {
+        if (!hex(epoch) || epoch === record.epoch) throw new TypeError('A fresh recovery epoch is required');
+        // Once a new record may be visible, retiring code must keep its target
+        // even when the directory sync reports an error.
+        candidateActive = true;
+        await persist({ ...record, assetIdentity: expected, state: 'active', epoch, guestClose: null, native: null,
+          target: { name: candidateName, bytes: Number(candidateInfo.size), ...identity(candidateInfo) } });
+      }
+    },
+    async rollbackCandidate() {
+      if (!candidate || candidateActive) return;
+      await verify();
+      await fs.unlink(join(path, candidateName));
+      await instance.sync();
+    },
     async clean(result) {
       if (record.state !== 'active' || result?.closed !== true || !cleanGuestClose(result.guestClose, record.epoch) || !cleanNative(result.native)) throw fail('ERR_OHOS_LINUX_CLEAN_UNCONFIRMED', 'Only this lifetime\'s fulfilled guest close and native retirement can authorize a checkpoint');
       await persist({ ...record, state: 'clean', guestClose: { ...result.guestClose }, native: { joined: true, retirementError: false, apiResult: result.native.apiResult } });
@@ -238,6 +310,37 @@ export async function openLinuxInstance({ directory, manifest, lockExclusive }, 
       if (failures.length) throw new AggregateError(failures, 'Linux instance descriptor release failed');
     },
   });
+}
+
+// Disk export is possible even for dirty or older generations. This only reads
+// the selected inode under the VM owner's lock. It never grants boot eligibility.
+export async function backupLinuxInstance({ directory, lockExclusive, vault }, { fs = promises } = {}) {
+  checkRoot(directory, lockExclusive);
+  const { root, lock, rootInfo, verifyRoot } = await lockRoot(fs, directory, lockExclusive);
+  let instance, target, descriptor;
+  try {
+    const candidates = (await fs.readdir(directory)).filter(name => /^\.installation-[A-Za-z0-9_-]+$/.test(name));
+    if (candidates.length !== 1) throw fail('ERR_OHOS_LINUX_RETAINED_INSTANCE', 'Expected one retained Linux installation');
+    const path = join(directory, candidates[0]);
+    instance = await fs.open(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+    const identity = await directoryIdentity(fs, path, instance);
+    descriptor = await fs.open(join(path, 'instance.json'), constants.O_RDONLY | constants.O_NOFOLLOW);
+    const info = await descriptor.stat({ bigint: true });
+    if (!privateFile(info) || info.size > 8192n || (identity.mode & 0o077n) !== 0n) {
+      throw fail('ERR_OHOS_LINUX_INSTANCE_CORRUPT', 'Invalid Linux backup source');
+    }
+    const record = decode(await descriptor.readFile('utf8'), undefined, [], true);
+    target = await fs.open(join(path, record.target.name), constants.O_RDONLY | constants.O_NOFOLLOW);
+    const disk = await target.stat({ bigint: true });
+    if (!same(record.root, rootInfo) || !same(record.instance, identity) ||
+        !privateFile(disk) || !same(disk, record.target) || disk.size !== BigInt(record.target.bytes)) {
+      throw fail('ERR_OHOS_LINUX_TARGET_IDENTITY', 'Linux backup source changed');
+    }
+    await verifyRoot();
+    return await backUpDisk(vault, target, record);
+  } finally {
+    await Promise.allSettled([target, descriptor, instance, root, lock].filter(Boolean).map(file => file.close()));
+  }
 }
 
 // The explicit, user-confirmed way out of a retained instance that cannot be

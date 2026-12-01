@@ -62,7 +62,8 @@ import 'app_localizations_zh.dart';
 /// be consistent with the languages listed in the L10n.supportedLocales
 /// property.
 abstract class L10n {
-  L10n(String locale) : localeName = intl.Intl.canonicalizedLocale(locale.toString());
+  L10n(String locale)
+    : localeName = intl.Intl.canonicalizedLocale(locale.toString());
 
   final String localeName;
 
@@ -82,15 +83,19 @@ abstract class L10n {
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
   /// of delegates is preferred or required.
-  static const List<LocalizationsDelegate<dynamic>> localizationsDelegates = <LocalizationsDelegate<dynamic>>[
-    delegate,
-    GlobalMaterialLocalizations.delegate,
-    GlobalCupertinoLocalizations.delegate,
-    GlobalWidgetsLocalizations.delegate,
-  ];
+  static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
+      <LocalizationsDelegate<dynamic>>[
+        delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+      ];
 
   /// A list of this localizations delegate's supported locales.
-  static const List<Locale> supportedLocales = <Locale>[Locale('en'), Locale('zh')];
+  static const List<Locale> supportedLocales = <Locale>[
+    Locale('en'),
+    Locale('zh'),
+  ];
 
   /// No description provided for @a11yRestoreTitle.
   ///
@@ -2766,7 +2771,11 @@ abstract class L10n {
   ///
   /// In zh, this message translates to:
   /// **'{title} {detail}，用时 {duration}'**
-  String activityTraceSpanSemantics(String title, String detail, String duration);
+  String activityTraceSpanSemantics(
+    String title,
+    String detail,
+    String duration,
+  );
 
   /// No description provided for @activityTraceGroupSemantics.
   ///
@@ -8334,7 +8343,13 @@ abstract class L10n {
   ///
   /// In zh, this message translates to:
   /// **'{title}\n{objective}\n{status} · 第 {rounds}/{max} 轮'**
-  String chatCommandGoalSummary(String title, String objective, String status, int rounds, int max);
+  String chatCommandGoalSummary(
+    String title,
+    String objective,
+    String status,
+    int rounds,
+    int max,
+  );
 
   /// No description provided for @chatCommandFailed.
   ///
@@ -12717,7 +12732,11 @@ abstract class L10n {
   ///
   /// In zh, this message translates to:
   /// **'查看了 {entries} 项，其中 {supported} 份是所选格式，找到 {matches} 份符合日期的稿件。'**
-  String companionFindCoverage(String entries, String supported, String matches);
+  String companionFindCoverage(
+    String entries,
+    String supported,
+    String matches,
+  );
 
   /// No description provided for @companionFindEnumerationComplete.
   ///
@@ -13131,7 +13150,12 @@ abstract class L10n {
   ///
   /// In zh, this message translates to:
   /// **'修改这次对稿：{deadline}；{exit}；{queue}；{inputs}。两个原文件都别动。'**
-  String companionCompareAmendSource(String deadline, String exit, String queue, String inputs);
+  String companionCompareAmendSource(
+    String deadline,
+    String exit,
+    String queue,
+    String inputs,
+  );
 
   /// No description provided for @companionCompareChooseAgain.
   ///
@@ -17452,13 +17476,21 @@ abstract class L10n {
   ///
   /// In zh, this message translates to:
   /// **'每月 {days} 日且{weekdays}{months}'**
-  String featuresCronMonthDaysAndWeekdays(String days, String weekdays, String months);
+  String featuresCronMonthDaysAndWeekdays(
+    String days,
+    String weekdays,
+    String months,
+  );
 
   /// No description provided for @featuresCronMonthDaysOrWeekdays.
   ///
   /// In zh, this message translates to:
   /// **'每月 {days} 日或{weekdays}{months}'**
-  String featuresCronMonthDaysOrWeekdays(String days, String weekdays, String months);
+  String featuresCronMonthDaysOrWeekdays(
+    String days,
+    String weekdays,
+    String months,
+  );
 
   /// No description provided for @featuresCronHourRange.
   ///
@@ -18676,7 +18708,12 @@ abstract class L10n {
   ///
   /// In zh, this message translates to:
   /// **'更新 Agent 预设「{name}」（{id}）：在工作区写下这两个文件（内容原样），用 plugin_manager 先移除组合包 `{replacing}`，再用 install_bundle 安装 `{directory}` 目录。只做这些。\n\n'**
-  String featuresPresetUpdateRequest(String name, String id, String replacing, String directory);
+  String featuresPresetUpdateRequest(
+    String name,
+    String id,
+    String replacing,
+    String directory,
+  );
 
   /// No description provided for @featuresZoneThisPhone.
   ///
@@ -21653,6 +21690,168 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'手动'**
   String get linuxProxyManual;
+
+  /// No description provided for @linuxProxyHost.
+  ///
+  /// In zh, this message translates to:
+  /// **'宿主转发'**
+  String get linuxProxyHost;
+
+  /// No description provided for @linuxProxyHostHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'通过本机宿主访问 PyPI、GitHub 和支持的 Alpine 下载源，适用于 Linux 域名解析异常时。'**
+  String get linuxProxyHostHint;
+
+  /// No description provided for @linuxManagementTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'磁盘与软件包'**
+  String get linuxManagementTitle;
+
+  /// No description provided for @linuxManagementFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'操作失败。请检查 Linux 状态、剩余空间或软件包依赖。'**
+  String get linuxManagementFailed;
+
+  /// No description provided for @linuxCapacityTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'虚拟机资源'**
+  String get linuxCapacityTitle;
+
+  /// No description provided for @linuxCapacityHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'下次启动 Linux 时生效。磁盘只能扩容，扩容和恢复需要为旧盘副本预留空间。'**
+  String get linuxCapacityHint;
+
+  /// No description provided for @linuxMemoryCapacity.
+  ///
+  /// In zh, this message translates to:
+  /// **'虚拟机内存'**
+  String get linuxMemoryCapacity;
+
+  /// No description provided for @linuxDiskCapacity.
+  ///
+  /// In zh, this message translates to:
+  /// **'磁盘容量'**
+  String get linuxDiskCapacity;
+
+  /// No description provided for @linuxDiskCurrent.
+  ///
+  /// In zh, this message translates to:
+  /// **'沿用当前容量'**
+  String get linuxDiskCurrent;
+
+  /// No description provided for @linuxBackupTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'磁盘备份与恢复'**
+  String get linuxBackupTitle;
+
+  /// No description provided for @linuxBackupHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭 Linux，再重新打开 App 后可以备份或恢复。备份保存在独立的鸿蒙宿主目录。'**
+  String get linuxBackupHint;
+
+  /// No description provided for @linuxCreateBackup.
+  ///
+  /// In zh, this message translates to:
+  /// **'备份当前磁盘'**
+  String get linuxCreateBackup;
+
+  /// No description provided for @linuxDiskCheck.
+  ///
+  /// In zh, this message translates to:
+  /// **'检查并恢复磁盘'**
+  String get linuxDiskCheck;
+
+  /// No description provided for @linuxRecoverConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'在原磁盘的副本上运行文件系统检查。只有副本成功启动才会切换，原盘将保留。'**
+  String get linuxRecoverConfirm;
+
+  /// No description provided for @linuxRestoreBackup.
+  ///
+  /// In zh, this message translates to:
+  /// **'从备份恢复'**
+  String get linuxRestoreBackup;
+
+  /// No description provided for @linuxExportBackup.
+  ///
+  /// In zh, this message translates to:
+  /// **'导出磁盘备份'**
+  String get linuxExportBackup;
+
+  /// No description provided for @linuxExportBackupHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'将磁盘和校验清单写入 App 工作区的 dsh-linux-backups。磁盘可能包含私有文件。'**
+  String get linuxExportBackupHint;
+
+  /// No description provided for @linuxRestoreConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'使用这份备份启动 Linux。当前磁盘会保留，备份副本会先进行完整性检查。'**
+  String get linuxRestoreConfirm;
+
+  /// No description provided for @linuxPackagesTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'离线软件包'**
+  String get linuxPackagesTitle;
+
+  /// No description provided for @linuxImportPackage.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入软件包'**
+  String get linuxImportPackage;
+
+  /// No description provided for @linuxImportPackageHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'把可信的 wheel、APK 或 dsh-toolbox-node.zip 放到 App 工作区的 dsh-linux-import 文件夹，再输入文件名。'**
+  String get linuxImportPackageHint;
+
+  /// No description provided for @linuxPackageDigest.
+  ///
+  /// In zh, this message translates to:
+  /// **'软件包 SHA-256'**
+  String get linuxPackageDigest;
+
+  /// No description provided for @linuxPackageInvalid.
+  ///
+  /// In zh, this message translates to:
+  /// **'软件包文件名或校验值不符合格式。'**
+  String get linuxPackageInvalid;
+
+  /// No description provided for @linuxPackageRemove.
+  ///
+  /// In zh, this message translates to:
+  /// **'移出离线软件包缓存'**
+  String get linuxPackageRemove;
+
+  /// No description provided for @linuxApplyPackages.
+  ///
+  /// In zh, this message translates to:
+  /// **'应用离线软件包'**
+  String get linuxApplyPackages;
+
+  /// No description provided for @linuxPackagesReady.
+  ///
+  /// In zh, this message translates to:
+  /// **'离线软件包已应用。'**
+  String get linuxPackagesReady;
+
+  /// No description provided for @linuxPackagesHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'缓存独立于 Linux 磁盘。下次开启时会自动应用，依赖文件也需要放入缓存。'**
+  String get linuxPackagesHint;
 
   /// No description provided for @linuxProxyHttp.
   ///
@@ -29524,7 +29723,10 @@ abstract class L10n {
   ///
   /// In zh, this message translates to:
   /// **'需要 DSH {requiredVersion}，当前 {currentVersion}，未加载'**
-  String pluginsRequiresDshVersion(String requiredVersion, String currentVersion);
+  String pluginsRequiresDshVersion(
+    String requiredVersion,
+    String currentVersion,
+  );
 
   /// No description provided for @pluginsLoadFailure.
   ///
@@ -31474,7 +31676,12 @@ abstract class L10n {
   ///
   /// In zh, this message translates to:
   /// **'{mode}：{before} 已校正为 {after}，对比度至少 {minimum}:1'**
-  String plugViewContrastAdjusted(String mode, String before, String after, String minimum);
+  String plugViewContrastAdjusted(
+    String mode,
+    String before,
+    String after,
+    String minimum,
+  );
 
   /// No description provided for @plugViewRichLimit.
   ///
@@ -34222,7 +34429,11 @@ abstract class L10n {
   ///
   /// In zh, this message translates to:
   /// **'确认主机重装或更换后，可在主机设置中重置指纹。\n已记住：{saved}\n这次收到：{received}（{type}）'**
-  String remoteHostKeyMismatchDetail(String saved, String received, String type);
+  String remoteHostKeyMismatchDetail(
+    String saved,
+    String received,
+    String type,
+  );
 
   /// No description provided for @remoteForumCompactReplies.
   ///
@@ -41068,7 +41279,11 @@ abstract class L10n {
   ///
   /// In zh, this message translates to:
   /// **'换用{registry}下载（第 {attempt}/{attempts} 个源）'**
-  String statePluginRegistryProgress(String registry, int attempt, int attempts);
+  String statePluginRegistryProgress(
+    String registry,
+    int attempt,
+    int attempts,
+  );
 
   /// No description provided for @stateProviderServiceUnavailable.
   ///
@@ -54466,7 +54681,8 @@ class _L10nDelegate extends LocalizationsDelegate<L10n> {
   }
 
   @override
-  bool isSupported(Locale locale) => <String>['en', 'zh'].contains(locale.languageCode);
+  bool isSupported(Locale locale) =>
+      <String>['en', 'zh'].contains(locale.languageCode);
 
   @override
   bool shouldReload(_L10nDelegate old) => false;

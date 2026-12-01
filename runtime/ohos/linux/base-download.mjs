@@ -4,6 +4,8 @@ import { constants } from 'node:fs';
 import { mkdir, mkdtemp, open, rename, rm } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { isAbsolute, join } from 'node:path';
+import { Readable } from 'node:stream';
+import { createReadStream } from 'node:fs';
 
 const fetchImage = createFetch(createHttpDispatcher());
 
@@ -98,4 +100,17 @@ export async function downloadLinuxBase({ directory, artifact, signal, onProgres
     onProgress({ stage: 'verified', done, total: artifact.bytes });
     return { state: 'verified-base', path, sha256: artifact.sha256 };
   } finally { await rm(staging, { recursive: true, force: true }); }
+}
+
+export async function retainLegacyLinuxBase(directory, attempt, artifact, signal) {
+  const source = join(attempt, 'download', artifact.sha256, 'base.bin');
+  try { await verify(source, artifact, signal); }
+  catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  }
+  await downloadLinuxBase({ directory, artifact, signal }, {
+    fetch: async () => new Response(Readable.toWeb(createReadStream(source, { flags: constants.O_RDONLY | constants.O_NOFOLLOW }))),
+  });
+  return true;
 }

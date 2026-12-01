@@ -28,6 +28,10 @@ export interface LinuxRunRequest {
 interface LinuxRequest {
   v: number; instanceId: string; attemptId: string | null; action: string; enabled?: boolean;
   proxy?: LinuxProxyConfiguration;
+  memoryMiB?: number; diskMiB?: number | null; backupId?: string; name?: string; sha256?: string;
+}
+export interface LinuxManagementRequest {
+  action: string; memoryMiB?: number; diskMiB?: number | null; backupId?: string; name?: string; sha256?: string;
 }
 interface LinuxErrorDetail { code: string; }
 interface LinuxErrorResponse { error: LinuxErrorDetail; }
@@ -67,10 +71,11 @@ function decodeStatus(text: string): LinuxStatus {
   const proxy = value.proxy;
   if (proxy !== undefined && (proxy === null ||
       Object.keys(proxy).some((key: string): boolean => !['source', 'revision', 'httpConfigured', 'httpsConfigured'].includes(key)) ||
-      !['inherit', 'direct', 'manual'].includes(proxy.source) || !Number.isSafeInteger(proxy.revision) || proxy.revision < 0 ||
+      !['inherit', 'direct', 'manual', 'local'].includes(proxy.source) || !Number.isSafeInteger(proxy.revision) || proxy.revision < 0 ||
       typeof proxy.httpConfigured !== 'boolean' || typeof proxy.httpsConfigured !== 'boolean' ||
       (proxy.source === 'direct' && (proxy.httpConfigured || proxy.httpsConfigured)) ||
-      (proxy.source === 'manual' && !proxy.httpConfigured && !proxy.httpsConfigured))) throw failure('ohos_linux_protocol');
+      (proxy.source === 'manual' && !proxy.httpConfigured && !proxy.httpsConfigured) ||
+      (proxy.source === 'local' && (!proxy.httpConfigured || !proxy.httpsConfigured)))) throw failure('ohos_linux_protocol');
   const proxyRevision = value.job?.proxyRevision;
   if (proxyRevision !== undefined && (!Number.isSafeInteger(proxyRevision) || proxyRevision < 0)) throw failure('ohos_linux_protocol');
   const retired = value.retirement;
@@ -188,6 +193,14 @@ export class LinuxControl {
     // Session-only settings are sent directly to the trusted Node endpoint.
     // They are never persisted or included in status/error messages.
     return this.exchange(baseUrl, token, JSON.stringify(request));
+  }
+
+  async manage(baseUrl: string, token: string, operation: LinuxManagementRequest): Promise<string> {
+    const current = decodeStatus(await this.getStatus(baseUrl, token));
+    const request: LinuxRequest = { v: 1, instanceId: current.instanceId, attemptId: current.attemptId,
+      action: operation.action, memoryMiB: operation.memoryMiB, diskMiB: operation.diskMiB,
+      backupId: operation.backupId, name: operation.name, sha256: operation.sha256 };
+    return this.exchange(baseUrl, token, JSON.stringify(request), 300000);
   }
 
   // 重新安装 Linux: Node deletes the retained instance before it replies, so
