@@ -14,6 +14,7 @@ import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import '../workspace/text_prompt.dart';
 import 'settings_widgets.dart';
+import 'qemu_settings_page.dart';
 
 (StatusTone, String) linuxStatus(L10n l10n, OhosLinuxView view) => switch (view.state) {
   OhosLinuxState.enabled => (StatusTone.ok, l10n.linuxStateOn),
@@ -197,7 +198,7 @@ class _LinuxEnvironmentPageState extends ConsumerState<LinuxEnvironmentPage> {
         : null;
     // A VM started in this app process may hold the data until the app quits.
     final vmHeld = snapshot?.nativeMemoryRelease != null;
-    final canReinstall = snapshot != null && !view.busy && !view.moving && !vmHeld &&
+    final canReinstall = snapshot != null && snapshot.backendType != 'qemu' && !view.busy && !view.moving && !vmHeld &&
         (view.state == OhosLinuxState.disabled || view.state == OhosLinuxState.failed);
 
     return AppPage.list(
@@ -220,6 +221,16 @@ class _LinuxEnvironmentPageState extends ConsumerState<LinuxEnvironmentPage> {
                   : (value) => unawaited(_linux.setEnabled(value)),
             ),
             SettingsTile(title: l10n.linuxStatus, value: StatusChip(tone: tone, label: label), chevron: false),
+            if (snapshot?.qemuAvailable == true)
+              SettingsTile(
+                title: l10n.qemuTitle,
+                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const QemuSettingsPage())),
+              ),
+            if (snapshot?.nativeTools != null)
+              SettingsTile(
+                title: l10n.nativeToolsTitle,
+                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const NativeToolsPage())),
+              ),
             if (restart)
               SettingsTile(
                 key: const ValueKey('linux-reopen'),

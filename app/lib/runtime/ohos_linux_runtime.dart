@@ -321,7 +321,7 @@ class OhosLinuxRetirement {
     this.cleanCheckpoint,
   );
 
-  factory OhosLinuxRetirement.fromMap(Object? raw) {
+  factory OhosLinuxRetirement.fromMap(Object? raw, {String? backendType}) {
     final value = _map(raw);
     final native = value['native'] == null ? null : _map(value['native']);
     final result = native?['apiResult'];
@@ -351,8 +351,10 @@ class OhosLinuxRetirement {
             retirement.guestClose == null ||
             retirement.nativeJoined != true ||
             retirement.nativeRetirementError != false ||
-            (retirement.nativeApiResult != -3 &&
-                retirement.nativeApiResult != -4))) {
+            (backendType == 'qemu'
+                ? retirement.nativeApiResult != 0
+                : (retirement.nativeApiResult != -3 &&
+                      retirement.nativeApiResult != -4)))) {
       _invalid();
     }
     return retirement;
@@ -399,6 +401,11 @@ class OhosLinuxSnapshot {
     this.job,
     this.retirement,
     this.proxy,
+    this.qemuAvailable,
+    this.qemuProfile,
+    this.backendType,
+    this.qemuMode,
+    this.nativeTools,
   );
 
   factory OhosLinuxSnapshot.fromWire(String wire) {
@@ -422,9 +429,13 @@ class OhosLinuxSnapshot {
     final opened = _bool(value['guestOpened']);
     final requestedAdmission = _bool(value['admission']);
     final shutdown = _bool(value['shutdownComplete']);
+    final backendType = _optionalString(value['backendType']);
     final retirement = value['retirement'] == null
         ? null
-        : OhosLinuxRetirement.fromMap(value['retirement']);
+        : OhosLinuxRetirement.fromMap(
+            value['retirement'],
+            backendType: backendType,
+          );
     if (instance.isEmpty ||
         next < 1 ||
         (retirement?.cleanCheckpoint == true && persistentInstance == null) ||
@@ -459,6 +470,15 @@ class OhosLinuxSnapshot {
       value.containsKey('proxy')
           ? OhosLinuxProxyStatus.fromMap(value['proxy'])
           : null,
+      value['qemuAvailable'] == true,
+      value['qemuProfile'] == null
+          ? null
+          : Map<String, Object?>.from(_map(value['qemuProfile'])),
+      backendType,
+      _optionalString(value['qemuMode']),
+      value['nativeTools'] == null
+          ? null
+          : Map<String, Object?>.from(_map(value['nativeTools'])),
     );
   }
 
@@ -487,15 +507,18 @@ class OhosLinuxSnapshot {
   final OhosLinuxJob? job;
   final OhosLinuxRetirement? retirement;
   final OhosLinuxProxyStatus? proxy;
+  final bool qemuAvailable;
+  final Map<String, Object?>? qemuProfile;
+  final String? backendType;
+  final String? qemuMode;
+  final Map<String, Object?>? nativeTools;
   bool get workspaceLease => false;
 }
 
 /// OHOS-only data/MethodChannel client. A 202 acceptance is a snapshot, not a
 /// completed installation or command. The caller may poll [getStatus].
 class OhosLinuxRuntime {
-  const OhosLinuxRuntime({
-    this._channel = const MethodChannel('dsh/runtime'),
-  });
+  const OhosLinuxRuntime({this._channel = const MethodChannel('dsh/runtime')});
   final MethodChannel _channel;
 
   Future<OhosLinuxSnapshot> _call(
@@ -510,6 +533,19 @@ class OhosLinuxRuntime {
   Future<OhosLinuxSnapshot> getStatus() => _call('getLinuxStatus');
   Future<OhosLinuxSnapshot> setEnabled(bool enabled) =>
       _call('setLinuxEnabled', {'enabled': enabled});
+  Future<OhosLinuxSnapshot> enableBackend(String backend) =>
+      _call('setLinuxEnabled', {'enabled': true, 'backend': backend});
+  Future<OhosLinuxSnapshot> selectBackend(String backend) =>
+      _call('setLinuxEnabled', {'enabled': false, 'backend': backend});
+  Future<OhosLinuxSnapshot> configureQemu([Map<String, Object?>? profile]) =>
+      _call('configureQemu', {
+        if (profile != null) 'profile': jsonEncode(profile),
+      });
+  Future<OhosLinuxSnapshot> resizeQemuUser(int sizeGiB) =>
+      _call('resizeQemuUser', {'sizeGiB': sizeGiB});
+  Future<OhosLinuxSnapshot> updateQemuPackages() => _call('updateQemuPackages');
+  Future<OhosLinuxSnapshot> manageQemuFile(String operation) =>
+      _call('manageQemuFile', {'operation': operation});
   Future<OhosLinuxSnapshot> setProxy(OhosLinuxProxyConfiguration proxy) =>
       _call('setLinuxProxy', {'proxy': proxy.toMap()});
 

@@ -62,7 +62,8 @@ import 'app_localizations_zh.dart';
 /// be consistent with the languages listed in the L10n.supportedLocales
 /// property.
 abstract class L10n {
-  L10n(String locale) : localeName = intl.Intl.canonicalizedLocale(locale.toString());
+  L10n(String locale)
+    : localeName = intl.Intl.canonicalizedLocale(locale.toString());
 
   final String localeName;
 
@@ -82,15 +83,19 @@ abstract class L10n {
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
   /// of delegates is preferred or required.
-  static const List<LocalizationsDelegate<dynamic>> localizationsDelegates = <LocalizationsDelegate<dynamic>>[
-    delegate,
-    GlobalMaterialLocalizations.delegate,
-    GlobalCupertinoLocalizations.delegate,
-    GlobalWidgetsLocalizations.delegate,
-  ];
+  static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
+      <LocalizationsDelegate<dynamic>>[
+        delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+      ];
 
   /// A list of this localizations delegate's supported locales.
-  static const List<Locale> supportedLocales = <Locale>[Locale('en'), Locale('zh')];
+  static const List<Locale> supportedLocales = <Locale>[
+    Locale('en'),
+    Locale('zh'),
+  ];
 
   /// No description provided for @a11yRestoreTitle.
   ///
@@ -2766,7 +2771,11 @@ abstract class L10n {
   ///
   /// In zh, this message translates to:
   /// **'{title} {detail}，用时 {duration}'**
-  String activityTraceSpanSemantics(String title, String detail, String duration);
+  String activityTraceSpanSemantics(
+    String title,
+    String detail,
+    String duration,
+  );
 
   /// No description provided for @activityTraceGroupSemantics.
   ///
@@ -8334,7 +8343,13 @@ abstract class L10n {
   ///
   /// In zh, this message translates to:
   /// **'{title}\n{objective}\n{status} · 第 {rounds}/{max} 轮'**
-  String chatCommandGoalSummary(String title, String objective, String status, int rounds, int max);
+  String chatCommandGoalSummary(
+    String title,
+    String objective,
+    String status,
+    int rounds,
+    int max,
+  );
 
   /// No description provided for @chatCommandFailed.
   ///
@@ -12717,7 +12732,11 @@ abstract class L10n {
   ///
   /// In zh, this message translates to:
   /// **'查看了 {entries} 项，其中 {supported} 份是所选格式，找到 {matches} 份符合日期的稿件。'**
-  String companionFindCoverage(String entries, String supported, String matches);
+  String companionFindCoverage(
+    String entries,
+    String supported,
+    String matches,
+  );
 
   /// No description provided for @companionFindEnumerationComplete.
   ///
@@ -13131,7 +13150,12 @@ abstract class L10n {
   ///
   /// In zh, this message translates to:
   /// **'修改这次对稿：{deadline}；{exit}；{queue}；{inputs}。两个原文件都别动。'**
-  String companionCompareAmendSource(String deadline, String exit, String queue, String inputs);
+  String companionCompareAmendSource(
+    String deadline,
+    String exit,
+    String queue,
+    String inputs,
+  );
 
   /// No description provided for @companionCompareChooseAgain.
   ///
@@ -17452,13 +17476,21 @@ abstract class L10n {
   ///
   /// In zh, this message translates to:
   /// **'每月 {days} 日且{weekdays}{months}'**
-  String featuresCronMonthDaysAndWeekdays(String days, String weekdays, String months);
+  String featuresCronMonthDaysAndWeekdays(
+    String days,
+    String weekdays,
+    String months,
+  );
 
   /// No description provided for @featuresCronMonthDaysOrWeekdays.
   ///
   /// In zh, this message translates to:
   /// **'每月 {days} 日或{weekdays}{months}'**
-  String featuresCronMonthDaysOrWeekdays(String days, String weekdays, String months);
+  String featuresCronMonthDaysOrWeekdays(
+    String days,
+    String weekdays,
+    String months,
+  );
 
   /// No description provided for @featuresCronHourRange.
   ///
@@ -18676,7 +18708,12 @@ abstract class L10n {
   ///
   /// In zh, this message translates to:
   /// **'更新 Agent 预设「{name}」（{id}）：在工作区写下这两个文件（内容原样），用 plugin_manager 先移除组合包 `{replacing}`，再用 install_bundle 安装 `{directory}` 目录。只做这些。\n\n'**
-  String featuresPresetUpdateRequest(String name, String id, String replacing, String directory);
+  String featuresPresetUpdateRequest(
+    String name,
+    String id,
+    String replacing,
+    String directory,
+  );
 
   /// No description provided for @featuresZoneThisPhone.
   ///
@@ -21443,6 +21480,204 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'Linux 环境'**
   String get linuxTitle;
+
+  /// No description provided for @qemuTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'Linux 虚拟机管理'**
+  String get qemuTitle;
+
+  /// No description provided for @qemuBackend.
+  ///
+  /// In zh, this message translates to:
+  /// **'Linux 后端'**
+  String get qemuBackend;
+
+  /// No description provided for @qemuAuto.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动'**
+  String get qemuAuto;
+
+  /// No description provided for @qemuDistro.
+  ///
+  /// In zh, this message translates to:
+  /// **'发行版'**
+  String get qemuDistro;
+
+  /// No description provided for @qemuCustom.
+  ///
+  /// In zh, this message translates to:
+  /// **'自定义镜像'**
+  String get qemuCustom;
+
+  /// No description provided for @qemuJit.
+  ///
+  /// In zh, this message translates to:
+  /// **'QEMU 即时编译'**
+  String get qemuJit;
+
+  /// No description provided for @qemuCompatibility.
+  ///
+  /// In zh, this message translates to:
+  /// **'解释器模式'**
+  String get qemuCompatibility;
+
+  /// No description provided for @qemuJitPreferred.
+  ///
+  /// In zh, this message translates to:
+  /// **'优先即时编译'**
+  String get qemuJitPreferred;
+
+  /// No description provided for @qemuActualMode.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前运行模式'**
+  String get qemuActualMode;
+
+  /// No description provided for @qemuCpu.
+  ///
+  /// In zh, this message translates to:
+  /// **'CPU 核数'**
+  String get qemuCpu;
+
+  /// No description provided for @qemuMemory.
+  ///
+  /// In zh, this message translates to:
+  /// **'内存（MiB）'**
+  String get qemuMemory;
+
+  /// No description provided for @qemuDisk.
+  ///
+  /// In zh, this message translates to:
+  /// **'用户磁盘容量（GiB）'**
+  String get qemuDisk;
+
+  /// No description provided for @qemuOnDemand.
+  ///
+  /// In zh, this message translates to:
+  /// **'命令按需启动虚拟机'**
+  String get qemuOnDemand;
+
+  /// No description provided for @qemuShareWorkspace.
+  ///
+  /// In zh, this message translates to:
+  /// **'允许共享本机工作区'**
+  String get qemuShareWorkspace;
+
+  /// No description provided for @qemuNetwork.
+  ///
+  /// In zh, this message translates to:
+  /// **'虚拟机网络'**
+  String get qemuNetwork;
+
+  /// No description provided for @qemuOffline.
+  ///
+  /// In zh, this message translates to:
+  /// **'断网'**
+  String get qemuOffline;
+
+  /// No description provided for @qemuForwards.
+  ///
+  /// In zh, this message translates to:
+  /// **'本机 TCP 端口转发'**
+  String get qemuForwards;
+
+  /// No description provided for @qemuImages.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统镜像与用户磁盘'**
+  String get qemuImages;
+
+  /// No description provided for @qemuImportSystem.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入系统镜像'**
+  String get qemuImportSystem;
+
+  /// No description provided for @qemuImportUser.
+  ///
+  /// In zh, this message translates to:
+  /// **'恢复用户磁盘'**
+  String get qemuImportUser;
+
+  /// No description provided for @qemuExportSystem.
+  ///
+  /// In zh, this message translates to:
+  /// **'导出系统镜像'**
+  String get qemuExportSystem;
+
+  /// No description provided for @qemuExportUser.
+  ///
+  /// In zh, this message translates to:
+  /// **'备份用户磁盘'**
+  String get qemuExportUser;
+
+  /// No description provided for @qemuRepairUser.
+  ///
+  /// In zh, this message translates to:
+  /// **'备份并修复用户磁盘'**
+  String get qemuRepairUser;
+
+  /// No description provided for @qemuUpdateKernel.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入 Linux 内核与可选启动镜像'**
+  String get qemuUpdateKernel;
+
+  /// No description provided for @qemuUpdatePackages.
+  ///
+  /// In zh, this message translates to:
+  /// **'更新 Linux 系统软件包'**
+  String get qemuUpdatePackages;
+
+  /// No description provided for @qemuUpdatePackagesBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'更新期间仅挂载系统盘，需要开启 NAT。更新后的系统将停止共享 App 工作区。'**
+  String get qemuUpdatePackagesBody;
+
+  /// No description provided for @qemuRootDevice.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统盘根分区'**
+  String get qemuRootDevice;
+
+  /// No description provided for @qemuInvalidValue.
+  ///
+  /// In zh, this message translates to:
+  /// **'请检查输入的取值与格式。'**
+  String get qemuInvalidValue;
+
+  /// No description provided for @qemuReplaceConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'此操作会替换或修复选中的虚拟机镜像。请先保留要继续使用的数据。'**
+  String get qemuReplaceConfirm;
+
+  /// No description provided for @nativeToolsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'原生工具管理'**
+  String get nativeToolsTitle;
+
+  /// No description provided for @nativeToolsStrategy.
+  ///
+  /// In zh, this message translates to:
+  /// **'命令执行策略'**
+  String get nativeToolsStrategy;
+
+  /// No description provided for @nativeToolsOnly.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅原生'**
+  String get nativeToolsOnly;
+
+  /// No description provided for @nativeToolsLinuxFirst.
+  ///
+  /// In zh, this message translates to:
+  /// **'Linux 优先'**
+  String get nativeToolsLinuxFirst;
 
   /// No description provided for @linuxSubtitle.
   ///
@@ -29554,7 +29789,10 @@ abstract class L10n {
   ///
   /// In zh, this message translates to:
   /// **'需要 DSH {requiredVersion}，当前 {currentVersion}，未加载'**
-  String pluginsRequiresDshVersion(String requiredVersion, String currentVersion);
+  String pluginsRequiresDshVersion(
+    String requiredVersion,
+    String currentVersion,
+  );
 
   /// No description provided for @pluginsLoadFailure.
   ///
@@ -31504,7 +31742,12 @@ abstract class L10n {
   ///
   /// In zh, this message translates to:
   /// **'{mode}：{before} 已校正为 {after}，对比度至少 {minimum}:1'**
-  String plugViewContrastAdjusted(String mode, String before, String after, String minimum);
+  String plugViewContrastAdjusted(
+    String mode,
+    String before,
+    String after,
+    String minimum,
+  );
 
   /// No description provided for @plugViewRichLimit.
   ///
@@ -34252,7 +34495,11 @@ abstract class L10n {
   ///
   /// In zh, this message translates to:
   /// **'确认主机重装或更换后，可在主机设置中重置指纹。\n已记住：{saved}\n这次收到：{received}（{type}）'**
-  String remoteHostKeyMismatchDetail(String saved, String received, String type);
+  String remoteHostKeyMismatchDetail(
+    String saved,
+    String received,
+    String type,
+  );
 
   /// No description provided for @remoteForumCompactReplies.
   ///
@@ -41098,7 +41345,11 @@ abstract class L10n {
   ///
   /// In zh, this message translates to:
   /// **'换用{registry}下载（第 {attempt}/{attempts} 个源）'**
-  String statePluginRegistryProgress(String registry, int attempt, int attempts);
+  String statePluginRegistryProgress(
+    String registry,
+    int attempt,
+    int attempts,
+  );
 
   /// No description provided for @stateProviderServiceUnavailable.
   ///
@@ -54496,7 +54747,8 @@ class _L10nDelegate extends LocalizationsDelegate<L10n> {
   }
 
   @override
-  bool isSupported(Locale locale) => <String>['en', 'zh'].contains(locale.languageCode);
+  bool isSupported(Locale locale) =>
+      <String>['en', 'zh'].contains(locale.languageCode);
 
   @override
   bool shouldReload(_L10nDelegate old) => false;
