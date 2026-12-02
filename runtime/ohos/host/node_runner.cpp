@@ -88,9 +88,14 @@ int dsh_node_start(int argc, char** argv) {
   if (node_options != nullptr && node_options[0] != '\0') {
     return RejectStartup("ERR_OHOS_HOST_NODE_OPTIONS");
   }
-  if (argc < 4 || argv == nullptr || argv[0] == nullptr || argv[1] == nullptr ||
-      argv[2] == nullptr || std::strcmp(argv[1], "--jitless") != 0) {
+  if (argc < 4 || argv == nullptr || argv[0] == nullptr || argv[1] == nullptr || argv[2] == nullptr) {
     return RejectStartup("ERR_OHOS_HOST_ARGV");
+  }
+  if (std::strcmp(argv[1], "--jitless") != 0) {
+    const char* jit = std::getenv("DSH_GO_OHOS_JIT_AUTHORIZED");
+    if (std::strcmp(argv[1], "--no-jitless") != 0 || jit == nullptr || std::strcmp(jit, "1") != 0) {
+      return RejectStartup("ERR_OHOS_HOST_ARGV");
+    }
   }
   const char* preload = nullptr;
   int main_index;

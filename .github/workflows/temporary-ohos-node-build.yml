@@ -1,0 +1,146 @@
+name: Build pinned HarmonyOS Node runtime
+on:
+  push:
+    branches:
+      - ohos/codex-dual-runtime-build
+    paths:
+      - .github/workflows/temporary-ohos-node-build.yml
+permissions:
+  contents: read
+concurrency:
+  group: ohos-dual-runtime-node-build
+  cancel-in-progress: true
+jobs:
+  cross-build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 350
+    steps:
+      - name: Check out the exact pushed commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build and audit ARM64 libnode.so
+        shell: bash
+        run: |
+          set -- "$RUNNER_TEMP/dsh-ohos-node"
+          #!/usr/bin/env bash
+          set -euo pipefail
+
+          dsh_build_root=$(realpath -m "${1:?Pass a fresh absolute build directory}")
+          mkdir -- "$dsh_build_root"
+          dsh_build_source=$(pwd -P)
+          test -f "$dsh_build_source/runtime/ohos/node/build-node.py"
+          dsh_build_recipe="$dsh_build_source/runtime/ohos/node"
+          grep -Fq -- '--rtlib=compiler-rt' "$dsh_build_recipe/build-node.py"
+
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ca-certificates cmake curl gcc g++ libedit2 libffi8 libxml2-16 libzstd1 \
+            make ninja-build patch unzip xz-utils
+
+          dsh_build_tmp="$dsh_build_root/tmp"
+          mkdir -- "$dsh_build_tmp" "$dsh_build_root/downloads" "$dsh_build_root/clang-root"
+          export TMPDIR="$dsh_build_tmp"
+          cd -- "$dsh_build_root/downloads"
+
+          fetch() {
+            local file="$1" url="$2" sha256="$3" duration="${4:-900}"
+            printf 'Downloading %s\n' "$file"
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+              --retry 2 --connect-timeout 20 --max-time "$duration" --output "$file.part" "$url"
+            printf '%s  %s\n' "$sha256" "$file.part" | sha256sum --check
+            mv -- "$file.part" "$file"
+          }
+
+          fetch node-v24.22.1-linux-x64.tar.xz \
+            https://nodejs.org/dist/v24.22.1/node-v24.22.1-linux-x64.tar.xz \
+            6c172a9ab6718f7b801fb5a7bd486af2ee5e32758086a04b84fcce2aa77095e6
+          fetch node-v24.22.1.tar.xz \
+            https://nodejs.org/dist/v24.22.1/node-v24.22.1.tar.xz \
+            4f5379796280cdaeb0c2f358fd04b6a16cc4fb7dfa83b5a8c91a9d963b435231
+          fetch llvm-project-23.1.1.src.tar.xz \
+            https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.1/llvm-project-23.1.1.src.tar.xz \
+            ebe9be46fe8756d58c5b198ffad0fa2a766257add81a4dc52179bfacc7888ee6
+
+          fetch clang-23.deb \
+            https://snapshot.debian.org/file/c835fe87f1d1efce07a4873ccb84d60b5a06869a \
+            a6cabbf9abaa0c252ac9623a1bda6dc18619d1bd7088d565c09ac84c2238a378
+          fetch libclang-common-23-dev.deb \
+            https://snapshot.debian.org/file/88cfc71a023a8012a0b6a3214bad79d215f2f0f6 \
+            121d92a33c55a30ad065dbf4065aaa75269a8702f8d98622def6fcbeb7223246
+          fetch libclang-cpp23.deb \
+            https://snapshot.debian.org/file/9bf63251441900d1fde0de0d1e1c1cd52cc7bf05 \
+            560a817ee98257d38b2b19ee3a69460ebb23a919a4b8e9191bcc23c6002ee9e0
+          fetch libllvm23.deb \
+            https://snapshot.debian.org/file/09304abee526bfc6eaa3ecdc77d378e6f2ce0d0e \
+            c2da6e279a9c6cd1bcbbee09232f87a5d6e497cfef58982a559a770277403a6b
+          fetch lld-23.deb \
+            https://snapshot.debian.org/file/0091ccaba541e3426a482d07f5241fc72996b23c \
+            4dc907c725907ae01eede4570717b04b4c62187e287a6635fa7a5b5eaf9de19a
+          fetch libz3-4.deb \
+            https://archive.ubuntu.com/ubuntu/pool/universe/z/z3/libz3-4_4.13.3-1build1_amd64.deb \
+            40390573227a6965210a477554d6c9aa0ab51edcc0daad51db9352a6b9bfdeb4
+          for package in clang-23 libclang-common-23-dev libclang-cpp23 libllvm23 lld-23 libz3-4; do
+            dpkg-deb --extract "$package.deb" "$dsh_build_root/clang-root"
+          done
+
+          host_node="$dsh_build_root/node-v24.22.1-linux-x64/bin/node"
+          tar -xJf node-v24.22.1-linux-x64.tar.xz -C "$dsh_build_root"
+          clang="$dsh_build_root/clang-root/usr/lib/llvm-23/bin/clang"
+          export PATH="$(dirname "$host_node"):$(dirname "$clang"):$PATH"
+          export LD_LIBRARY_PATH="$dsh_build_root/clang-root/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          test "$("$host_node" --version)" = v24.22.1
+          test "$("$clang" -dumpversion)" = 23.1.1
+
+          fetch ohos-sdk.tar.gz \
+            https://repo.huaweicloud.com/openharmony/os/7.0-Release/ohos-sdk-windows_linux-public.tar.gz \
+            130a438cbcddd46a2a5b09ee9925339cddf4cca99223329b860f96a5c72f338f 2700
+          native_member=ohos-sdk/linux/native-linux-x64-26.0.0.38-Beta.zip
+          tar -xOzf ohos-sdk.tar.gz "$native_member" > native.zip
+          mkdir -- "$dsh_build_root/sdk"
+          unzip -q native.zip -d "$dsh_build_root/sdk"
+          sdk_native="$dsh_build_root/sdk/native"
+          python3 - "$sdk_native/oh-uni-package.json" <<'PY'
+          import json
+          from pathlib import Path
+          import sys
+          manifest = json.loads(Path(sys.argv[1]).read_text())
+          assert manifest['apiVersion'] == '26' and manifest['version'] == '26.0.0.38', manifest
+          PY
+          rm -- ohos-sdk.tar.gz native.zip
+
+          cd -- "$dsh_build_source"
+          npm ci --prefix "$dsh_build_recipe/build-tools" --no-audit --no-fund
+          test "$("$dsh_build_recipe/build-tools/node_modules/esbuild/bin/esbuild" --version)" = 0.27.3
+          dsh_build_jobs=2
+          if awk '/^MemAvailable:/ { exit !($2 >= 12582912) }' /proc/meminfo && [ "$(nproc)" -ge 4 ]; then
+            dsh_build_jobs=4
+          fi
+          python3 -B "$dsh_build_recipe/build-runtimes.py" \
+            --sdk-native "$sdk_native" --clang "$clang" \
+            --source-archive "$dsh_build_root/downloads/llvm-project-23.1.1.src.tar.xz" \
+            --work "$dsh_build_root/runtimes-work" --output "$dsh_build_root/runtimes" --jobs "$dsh_build_jobs"
+          python3 -B "$dsh_build_recipe/build-node.py" \
+            --sdk-native "$sdk_native" --clang "$clang" --cxx-runtime "$dsh_build_root/runtimes" \
+            --source-archive "$dsh_build_root/downloads/node-v24.22.1.tar.xz" \
+            --host-node "$host_node" --work "$dsh_build_root/node-work" \
+            --output "$dsh_build_root/node" --jobs "$dsh_build_jobs"
+          cp -- "$dsh_build_root/runtimes/runtimes.json" "$dsh_build_root/node/llvm-runtimes.json"
+          sha256sum "$dsh_build_root/node/libnode.so"
+      - name: Archive the ARM64 runtime and receipts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ohos-node-24.22.1-arm64
+          path: ${{ runner.temp }}/dsh-ohos-node/node/
+          if-no-files-found: error
+          retention-days: 2
+      - name: Archive compiler logs for a failed build
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ohos-node-build-failure
+          path: |
+            ${{ runner.temp }}/dsh-ohos-node/runtimes-work/*.log
+            ${{ runner.temp }}/dsh-ohos-node/node-work/*.log
+          if-no-files-found: ignore
+          retention-days: 2
