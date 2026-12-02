@@ -30,17 +30,15 @@ You can add DSH to this phone anytime: tap **Install runtime** on the engine pag
 <!-- nav: commonSettings,linuxTitle -->
 `Settings › Linux environment`
 
-Runs command-line tools such as gh and Python on this phone. This row exists only on HarmonyOS, in the Capabilities group of the settings home; it can be turned on only while the local engine runs.
+Choose a backend in **Linux VM management**. Automatic mode prefers QEMU ARM64. TinyEMU can still open the previous environment. QEMU prepares its system disk and independent user disk on first boot. **Start the VM on demand** lets local commands start QEMU when they require Linux.
 
-- Turn on **Turn on Linux**. The first time downloads a 3.5 MB base system and installs it, which takes a minute or two; the switch shows the step it is on: downloading the base system, preparing disks, starting, installing tools. After that it starts in seconds.
-- The switch is remembered: left on, Linux comes back on by itself each time the local engine starts.
-- While Linux is on, the app uses roughly 100 MB more memory. Turning it off gives that back; turning it on again then needs the app reopened.
-- When the page asks you to reopen the app (after you turned the switch off, including while it was getting ready), tap **Reopen app** or quit and open it yourself; then Linux can be turned on again.
-- When the page says the existing Linux data can't be used any more (usually after an app update), tap **Reinstall Linux**. It deletes everything inside Linux: installed software and Python packages, files that exist only inside Linux, and accounts signed in there (such as gh); files in your chat workspaces aren't touched. It works while the switch is off or turning on failed; if Linux already started in this run of the app, turn the switch off and reopen the app first. Afterwards the switch stays off, and turning it on downloads and installs Linux again.
+**Native tools** lists the bundled tools and their availability on the device. Choose Automatic, Native only, or Prefer Linux. Commands follow the conversation's tool approvals and file grants. When native confinement is unavailable, the selected policy can route the command to Linux or refuse it. Use `linux <command>` to select Linux explicitly.
 
-While it's on, `gh`, `python3`, `python`, `pip` and `pip3` run by the AI in chats on this phone's engine go to this Linux, and so do Python processes that plugins start; run anything else with `linux <command>`, for example `linux sh -c '…'`. `bash`, `git`, `rg` and `node` still run in the app's own command environment. While it's off, those commands report that the Linux environment is off; nothing is installed for you.
+QEMU supports Alpine and can load Ubuntu 24.04, Debian 12, and custom QCOW2 systems prepared for the DSH guest agent. VM management lets you set the JIT mode, CPU count, memory, disk capacity, and networking. Offline mode is the default. NAT supports port forwarding bound to the host loopback interface.
 
-Commands in Linux see the chat's workspace at the same paths; when the chat's permission is **Read only**, the workspace is read-only in Linux too. Linux runs one command at a time, and `pip` is slow to start: it can take tens of seconds. Chats on remote hosts don't use this Linux.
+The bundled QEMU system can share the app workspace within the conversation's permission scope. **Read only** grants are mounted read-only. Imported systems, custom kernels, and systems with manually upgraded packages use the private VM workspace. Start a system package update from VM management with NAT enabled. The update mounts only the system disk.
+
+Stop the VM before importing, exporting, backing up, repairing, or growing disks. Runtime resource updates retain the user disk. **Reinstall Linux** erases the retained TinyEMU environment. Back up any files you want to keep.
 
 **Network proxy** applies only to commands inside Linux. Choose a **Mode**:
 

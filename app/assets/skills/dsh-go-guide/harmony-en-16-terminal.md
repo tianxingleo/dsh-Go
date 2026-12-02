@@ -1,8 +1,8 @@
 # Terminal
 
-The conversation's terminal: run commands in the same workspace the agent uses. Commands run on the host, that is, on your computer or server.
+Open the conversation's terminal to run commands in an active QEMU guest or on a connected host.
 
-HarmonyOS's own engine on this phone has no interactive terminal: opened in a chat on this phone, the page says **Terminal isn’t available on this connection** and suggests an SSH host. For a terminal, [add an SSH host](03-engine-hosts.md#add-an-ssh-host) and open it in a chat on that host.
+With QEMU Linux running, the local terminal starts in the VM's private workspace. Stopping the VM closes its terminals. To run commands on another machine, [add an SSH host](03-engine-hosts.md#add-an-ssh-host) and open the terminal in a chat on that host.
 
 The terminal belongs to the open conversation, so open one first.
 

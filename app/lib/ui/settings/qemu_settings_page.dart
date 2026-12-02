@@ -366,8 +366,9 @@ Future<void> _forwards(
             host > 65535 ||
             guest < 1 ||
             guest > 65535 ||
-            !ports.add(host))
+            !ports.add(host)) {
           return l10n.qemuInvalidValue;
+        }
       }
       return rules.length <= 16 ? null : l10n.qemuInvalidValue;
     },
