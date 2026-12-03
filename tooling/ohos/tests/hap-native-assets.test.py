@@ -113,9 +113,10 @@ class Packaging(unittest.TestCase):
         audit = (ROOT / 'tooling/ohos/audit-hap.py').read_text(encoding='utf-8')
         self.assertNotIn('"$AOT/native_assets', script)
         self.assertIn('native_assets.py" --aot "$AOT" --native "$NATIVE" --copy-to "$LIBS"', script)
-        optional = re.search(r"optional = \{name for name in \(([^)]*)\)", audit).group(1)
-        copied = re.search(r'for optional in ([^;]*); do', script).group(1).split()
-        self.assertEqual(sorted(re.findall(r"'([\w.+]+)'", optional)), sorted(copied))
+        self.assertIn('native_payloads.py" "$NATIVE"', script)
+        self.assertIn('done <<< "$OPTIONAL_LIBS"', script)
+        self.assertIn("optional, optional_problems = payloads.select(native)", audit)
+        self.assertIn('expected_libs = LIBS | optional | set(asset_sources)', audit)
 
     def test_legacy_unwind_tags_require_the_private_provider(self):
         name = hap_libs.PACKAGED_UNWINDER

@@ -102,7 +102,8 @@ class DistributionTests(unittest.TestCase):
             for name in ('build-hap.sh', 'hap-distribution.py', 'native_payloads.py'):
                 shutil.copy2(ROOT / 'tooling/ohos' / name, helpers / name)
             asset_helpers = root / 'runtime/ohos/package'; asset_helpers.mkdir(parents=True)
-            shutil.copy2(ROOT / 'runtime/ohos/package/linux-assets.py', asset_helpers / 'linux-assets.py')
+            for name in ('linux-assets.py', 'native-python-bundle.py'):
+                shutil.copy2(ROOT / 'runtime/ohos/package' / name, asset_helpers / name)
             observed = root / 'observed.json'
             (helpers / 'patch_framework.py').write_text('import json,os,pathlib\npathlib.Path(' + repr(str(observed)) + ').write_text(json.dumps({k:v for k,v in os.environ.items() if k.startswith("DSH_OHOS_SIGN_")}))\nraise SystemExit(3)\n')
             libs = root / 'libs'; libs.mkdir()
@@ -146,7 +147,8 @@ class DistributionTests(unittest.TestCase):
                 for name in ('build-hap.sh', 'hap-distribution.py', 'native_payloads.py'):
                     shutil.copy2(ROOT / 'tooling/ohos' / name, helpers / name)
                 asset_helpers = root / 'runtime/ohos/package'; asset_helpers.mkdir(parents=True)
-                shutil.copy2(ROOT / 'runtime/ohos/package/linux-assets.py', asset_helpers / 'linux-assets.py')
+                for name in ('linux-assets.py', 'native-python-bundle.py'):
+                    shutil.copy2(ROOT / 'runtime/ohos/package' / name, asset_helpers / name)
                 observed = root / 'staged.json'
                 staged = app / 'ohos/entry/libs/arm64-v8a'
                 (helpers / 'patch_framework.py').write_text(
