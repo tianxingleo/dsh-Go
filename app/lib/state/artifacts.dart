@@ -577,7 +577,7 @@ class FilesChannel {
     ];
   }
 
-  /// Opens an Android file with the app that handles [mime] ([chooser]: let
+  /// Opens a file with the platform handler for [mime] ([chooser]: let
   /// the person pick one).
   Future<void> open(String hostPath, {required String name, required String mime, bool chooser = false}) =>
       channel.invokeMethod<void>('open', {'path': hostPath, 'name': name, 'mime': mime, 'chooser': chooser});

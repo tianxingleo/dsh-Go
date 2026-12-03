@@ -5,6 +5,7 @@
 import 'dart:io';
 
 import 'package:archive/archive.dart';
+import 'package:dsh_app/state/android_features.dart';
 import 'package:dsh_app/state/artifacts.dart';
 import 'package:dsh_app/ui/chat/artifact_preview.dart';
 import 'package:dsh_app/ui/chat/render/code_block.dart';
@@ -170,6 +171,38 @@ void main() {
     expect(find.text('无法预览'), findsOneWidget);
     expect(find.text('压缩包 · RAR'), findsOneWidget);
     expect(find.text('用其他应用打开'), findsOneWidget);
+  });
+
+  testWidgets('HarmonyOS workspace Office file requests system preview', (tester) async {
+    usePhoneView(tester);
+    final ws = sampleWorkspace()..write('报告.docx', '');
+    const files = MethodChannel('dsh/files');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(files, (call) async {
+      calls.add(call);
+      return call.method == 'resolveGuest' ? '/sandbox/cache/报告.docx' : null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(files, null));
+    await tester.pumpWidget(
+      filesApp(
+        FilePreviewPage(sessionId: 's1', path: '${ws.root}/报告.docx'),
+        ws,
+        overrides: [operatingSystemProvider.overrideWithValue('ohos')],
+      ),
+    );
+    await pumpFrames(tester, 8);
+    expect(calls, isEmpty);
+
+    await tester.tap(find.text('打开'));
+    await pumpFrames(tester, 8);
+    expect(calls.map((call) => call.method), ['resolveGuest', 'open']);
+    expect(calls.last.arguments, {
+      'path': '/sandbox/cache/报告.docx',
+      'name': '报告.docx',
+      'mime': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'chooser': false,
+    });
   });
 
   testWidgets('a ZIP lists what it holds from its directory alone', (tester) async {

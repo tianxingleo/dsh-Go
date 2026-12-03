@@ -290,8 +290,8 @@ class ArtifactFiles {
     }
   }
 
-  /// Opens [artifact] in the app Android picks for its type ([chooser]: the
-  /// person picks).
+  /// Opens [artifact] using the platform handler. HarmonyOS tries system
+  /// preview first unless [chooser] requests another app.
   Future<void> open(String sessionId, Artifact artifact, {bool chooser = false, void Function(double?)? onProgress}) =>
       _fileAction(
         sessionId,

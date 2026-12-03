@@ -1,0 +1,8 @@
+{
+  "symbols": {
+    "filePreview": {
+      "source": "@ohos.file.preview.d.ts",
+      "bindings": "default"
+    }
+  }
+}

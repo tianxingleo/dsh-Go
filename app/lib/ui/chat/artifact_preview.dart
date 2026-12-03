@@ -462,7 +462,9 @@ class _ArtifactPreviewPageState extends ConsumerState<ArtifactPreviewPage> {
     GlassIconButton(icon: AppIcons.more, tooltip: context.l10n.viewArtifactMore, onPressed: _busy ? null : _menu),
   ];
 
-  VoidCallback? get _openElsewhere => _busy ? null : () => _act(ArtifactAction.open);
+  VoidCallback? get _openElsewhere => _busy
+      ? null
+      : () => _act(ref.read(operatingSystemProvider) == 'ohos' ? ArtifactAction.openWith : ArtifactAction.open);
 
   /// The folder the file is in: relative to the workspace when it is in it
   /// (「工作区」 at its top), else as the Host names it.
@@ -487,10 +489,11 @@ class _ArtifactPreviewPageState extends ConsumerState<ArtifactPreviewPage> {
     // Only Office files depend on the connection (can the Host convert?).
     final office = isOfficePath(_artifact.path);
     final convert = office && ref.watch(artifactFilesProvider).canConvertOffice;
+    final operatingSystem = ref.watch(operatingSystemProvider);
     var mode = previewModeOf(
       _artifact.path,
       officeToPdf: convert,
-      operatingSystem: ref.watch(operatingSystemProvider),
+      operatingSystem: operatingSystem,
     );
     if (mode == PreviewMode.table && _asText) mode = PreviewMode.text;
     if (mode == PreviewMode.workbook && _asPdf) mode = PreviewMode.office;
@@ -642,8 +645,8 @@ class _ArtifactPreviewPageState extends ConsumerState<ArtifactPreviewPage> {
           glyph: FileGlyph(name: _artifact.name, size: 56),
           title: l10n.viewArtifactNoPreview,
           message: _artifact.typeLabel,
-          actionLabel: l10n.commonOpenWith,
-          onAction: _openElsewhere,
+          actionLabel: operatingSystem == 'ohos' ? l10n.commonOpen : l10n.commonOpenWith,
+          onAction: _busy ? null : () => _act(ArtifactAction.open),
         ),
       };
     }

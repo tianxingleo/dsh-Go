@@ -47,7 +47,7 @@ Created images appear in the chat with a line that says **AI-generated**, the mo
 
 If the host doesn't have the plugin yet, **Create** offers **Install on this host**. Services and API keys are set under Capabilities in [Settings](10-settings.md).
 
-To play an audio file, choose **Open in another app** from its file menu.
+Choose **Open** in the menu of a chat artifact or workspace file to try the HarmonyOS preview first, for example for a PDF, Office document, or audio file. Supported formats depend on the system. If preview is unavailable, the app tries to open the file in another app. You can also choose **Open in another app** directly.
 
 ## Commands
 
