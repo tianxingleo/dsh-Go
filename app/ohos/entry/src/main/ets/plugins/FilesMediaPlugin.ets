@@ -47,7 +47,8 @@ export default class FilesMediaPlugin implements FlutterPlugin, AbilityAware {
     this.media = new MethodChannel(binding.getBinaryMessenger(), 'dsh/media');
     this.files.setMethodCallHandler({ onMethodCall: (call: MethodCall, result: MethodResult): void => {
       if (this.engineBinding !== binding) { result.error('cancelled', '窗口已关闭，操作已取消。', null); return; }
-      if (!['resolveGuest', 'listOutputs', 'open', 'preview', 'saveToDownloads', 'pdfInfo', 'pdfPage', 'pdfClose'].includes(call.method)) {
+      if (!['resolveGuest', 'listOutputs', 'open', 'preview', 'documentViewer', 'saveToDownloads',
+        'pdfInfo', 'pdfPage', 'pdfClose'].includes(call.method)) {
         result.notImplemented(); return;
       }
       this.reply(this.fileCall(call), result);
@@ -248,6 +249,11 @@ export default class FilesMediaPlugin implements FlutterPlugin, AbilityAware {
           return null;
         }
       case 'listOutputs': return await this.outputs((call.argument('depth') ?? 3) as number, generation);
+      case 'documentViewer': {
+        const bytes = await this.context!.resourceManager.getRawFileContent('dsh-document-viewer.zip');
+        this.active(generation);
+        return bytes;
+      }
       case 'pdfClose': {
         const pdf = this.pdf;
         if (pdf) await pdf.close();

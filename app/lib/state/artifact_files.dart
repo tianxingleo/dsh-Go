@@ -205,6 +205,17 @@ class ArtifactFiles {
   }) async {
     final conn = connection;
     if (conn == null) throw const ArtifactError('offline');
+    if (conn.isLocal && _operatingSystem == 'ohos' && !artifact.path.startsWith('/')) {
+      final stat = await conn.client.statFile(sessionId, artifact.path);
+      if (!stat.absolutePath.startsWith('/')) throw const ArtifactError('missing');
+      return _materializeCurrent(
+        sessionId,
+        Artifact(path: stat.absolutePath, origin: artifact.origin, turn: artifact.turn),
+        onProgress: onProgress,
+        maxBytes: maxBytes,
+        asked: asked,
+      );
+    }
     // This prefix selects a transport, not authority. The existing Session
     // file service still resolves the path and checks its workspace grant.
     final sessionCopy = conn.isLocal && _operatingSystem == 'ohos' && artifact.path.startsWith('/workspaces/');

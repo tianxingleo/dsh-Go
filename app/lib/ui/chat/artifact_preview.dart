@@ -51,9 +51,11 @@ import '../web/web_view_guard.dart';
 import '../web/web_view_page.dart' show RendererGone;
 import 'media/media_video_viewer.dart' show MediaVideoViewerPage;
 import 'preview/page_server.dart';
+import 'preview/document_viewer_server.dart';
 import 'preview/zip_listing.dart';
 
 part 'preview/rich_previews.dart';
+part 'preview/document_preview.dart';
 
 /// Lines per text page, and the most a preview holds.
 const previewPageLines = 500;
@@ -87,6 +89,7 @@ String _extensionOf(String path) {
 enum PreviewMode {
   image,
   pdf,
+  document,
 
   /// Converted to PDF by the Host.
   office,
@@ -116,6 +119,9 @@ enum PreviewMode {
 /// Unknown types try text: a binary file then says it can't be previewed.
 PreviewMode previewModeOf(String path, {bool officeToPdf = false, String? operatingSystem}) {
   final ext = _extensionOf(path);
+  if ((operatingSystem ?? Platform.operatingSystem) == 'ohos' && (ext == 'docx' || ext == 'pdf')) {
+    return PreviewMode.document;
+  }
   if (ext == 'xlsx' || ext == 'xlsm') return PreviewMode.workbook;
   if (ext == 'csv' || ext == 'tsv') return PreviewMode.table;
   if (ext == 'zip') return PreviewMode.archive;
@@ -166,8 +172,8 @@ bool isTextLikePath(String path) {
 /// App 里能直接预览的:位图、PDF、Markdown、文本与代码、CSV / TSV / XLSX、
 /// 网页与 SVG、ZIP 的目录,安卓上还有音频,安卓和鸿蒙上还有视频;
 /// [officeToPdf](Host 能转换)时还有 Office 文档(转成 PDF 再看)。
-bool artifactPreviewable(Artifact artifact, {bool officeToPdf = false}) {
-  final mode = previewModeOf(artifact.path, officeToPdf: officeToPdf);
+bool artifactPreviewable(Artifact artifact, {bool officeToPdf = false, String? operatingSystem}) {
+  final mode = previewModeOf(artifact.path, officeToPdf: officeToPdf, operatingSystem: operatingSystem);
   if (mode == PreviewMode.unsupported) return false;
   // A saved page (.mhtml) reads better in a browser than as its source.
   if (artifact.kind == ArtifactKind.web && mode == PreviewMode.text) return false;
@@ -257,6 +263,8 @@ Future<Artifact> _absolute(WidgetRef ref, String sessionId, Artifact artifact) a
   return switch (code) {
     'snapshot-too-large' => (title: appL10n.viewArtifactLarge, message: null, fix: _Fix.none),
     'sheet' => (title: appL10n.viewArtifactNoPreview, message: null, fix: _Fix.open),
+    'document-viewer-assets' ||
+    'document-viewer-render' => (title: appL10n.viewArtifactOpenFailed, message: null, fix: _Fix.open),
     'workspace-file/not-text' => (
       title: appL10n.viewArtifactNoPreview,
       message: appL10n.viewArtifactNotText,
@@ -612,6 +620,12 @@ class _ArtifactPreviewPageState extends ConsumerState<ArtifactPreviewPage> {
       body = PreviewNotice(icon: AppIcons.delete, title: l10n.viewArtifactMissing);
     } else {
       body = switch (mode) {
+        PreviewMode.document => _DocumentPreview(
+          key: ValueKey((_artifact.path, _revision)),
+          sessionId: widget.sessionId,
+          artifact: _artifact,
+          onOpen: _openElsewhere,
+        ),
         PreviewMode.web || PreviewMode.svg => _WebPreview(
           key: ValueKey((mode, _artifact.path)),
           sessionId: widget.sessionId,
