@@ -32,7 +32,9 @@ You can add DSH to this phone anytime: tap **Install runtime** on the engine pag
 
 Choose a backend in **Linux VM management**. Automatic mode prefers QEMU ARM64. TinyEMU can still open the previous environment. QEMU prepares its system disk and independent user disk on first boot. **Start the VM on demand** lets local commands start QEMU when they require Linux.
 
-**Native tools** lists the bundled tools and their availability on the device. Choose Automatic, Native only, or Prefer Linux. Commands follow the conversation's tool approvals and file grants. When native confinement is unavailable, the selected policy can route the command to Linux or refuse it. Use `linux <command>` to select Linux explicitly.
+**Native tools** lists the bundled tools and their availability on the device. Choose Automatic, Native only, or Prefer Linux. Commands follow the conversation's tool approvals and file grants. When native confinement is unavailable, the selected policy can route the command to Linux or refuse it. Use `linux <command>` to select Linux explicitly. Bash can use native isolation within the authorized workspace even when the session uses `danger-full-access`.
+
+The local agent reads the current execution status on each model step. It uses the conversation's file tools for ordinary file operations and tries bundled Python first when creating Word, Excel, and PowerPoint files. If a command requires Linux software or networking, use `linux cat /etc/os-release` from an approved, shareable App workspace to identify the guest system. Use `linux sh -c '…'` to keep a whole pipeline inside the guest. Guest dependencies and native App dependencies are installed separately. Office PDF export, rendering, or recalculation requires an available guest converter or a connected host.
 
 QEMU supports Alpine and can load Ubuntu 24.04, Debian 12, and custom QCOW2 systems prepared for the DSH guest agent. VM management lets you set the JIT mode, CPU count, memory, disk capacity, and networking. Offline mode is the default. NAT supports port forwarding bound to the host loopback interface.
 

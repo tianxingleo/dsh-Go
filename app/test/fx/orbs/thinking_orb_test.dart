@@ -79,6 +79,22 @@ void main() {
     expect(await _pixels(tester), equals(c));
   });
 
+  for (final state in [OrbState.breathing, OrbState.solving, OrbState.working]) {
+    testWidgets('the 18px ${state.name} chat indicator changes between frames', (tester) async {
+      await tester.pumpWidget(_host(ThinkingOrb(state: state, size: OrbSize.px20, displaySize: 18)));
+      final paint = find.descendant(of: find.byType(ThinkingOrb), matching: find.byType(CustomPaint));
+      expect(tester.widget<CustomPaint>(paint).willChange, isTrue);
+      await tester.pump(const Duration(milliseconds: 16));
+      final first = await _pixels(tester);
+      expect(_inked(first), greaterThan(0));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(await _pixels(tester), isNot(equals(first)));
+
+      await tester.pumpWidget(_host(ThinkingOrb(state: state, size: OrbSize.px20, displaySize: 18), reduced: true));
+      expect(tester.widget<CustomPaint>(paint).willChange, isFalse);
+    });
+  }
+
   testWidgets('paused, frozen and hidden orbs stop their ticker', (tester) async {
     await tester.pumpWidget(_host(const ThinkingOrb(paused: true)));
     expect(tester.binding.transientCallbackCount, 0);
