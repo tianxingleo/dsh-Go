@@ -390,8 +390,9 @@ class OhosLinuxDiskBackup {
     final bytes = _integer(value['bytes']);
     if (!RegExp(r'^[a-f0-9-]{36}$').hasMatch(id) ||
         bytes == 0 ||
-        bytes > 4294967296)
+        bytes > 4294967296) {
       _invalid();
+    }
     return OhosLinuxDiskBackup(
       id,
       DateTime.fromMillisecondsSinceEpoch(timestamp),
@@ -411,8 +412,9 @@ class OhosLinuxOfflinePackage {
     if (!RegExp(
           r'^(?:[A-Za-z0-9][A-Za-z0-9._+-]{0,150}\.(whl|apk)|dsh-toolbox-node\.zip)$',
         ).hasMatch(name) ||
-        !RegExp(r'^[a-f0-9]{64}$').hasMatch(sha))
+        !RegExp(r'^[a-f0-9]{64}$').hasMatch(sha)) {
       _invalid();
+    }
     return OhosLinuxOfflinePackage(name, sha);
   }
   final String name;

@@ -2,6 +2,8 @@ package io.github.ccch1mneyyy.dsh_app.phone
 
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillReplaySelections
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillOutcomes
+import io.github.ccch1mneyyy.dsh_app.phone.trace.PhoneTrace
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Per-launch session admission. The registry lock protects attribution, pending calls and screen/App
@@ -30,9 +32,10 @@ class PhoneTaskSessions(
     private val createBackgroundWorker: () -> SerialWorker = { SerialWorker("dsh-phone-background") },
     // Pure in-memory capability/setting snapshot. Never probe a peer or read preferences here.
     private val backgroundCapacity: () -> Int = { 1 },
-    private val screenRecoveryReady: () -> Boolean = { false },
+    private val recoveryReady: () -> Boolean = { false },
     // Connection preparation precedes any new screen lease and runs outside registry/Tasks locks.
     private val prepareBackground: (Task, PhoneTasks.Owner) -> String? = { _, _ -> null },
+    private val trace: PhoneTrace? = null,
 ) {
     internal class SkillScope(val owner: PhoneTasks.Owner, val draftEpoch: Long, val launchEpoch: Long) {
         var endOwner: PhoneTasks.Owner? = null
@@ -56,7 +59,7 @@ class PhoneTaskSessions(
         internal var cleanupRetryTaskId: Long? = null
         // Full requested set while waiting; holders can change before this waiter wakes.
         internal var waitingScreens: List<PhoneScreen> = emptyList()
-        internal var waitingApp: PhoneAppIdentity? = null
+        internal var waitingApps: Set<PhoneAppIdentity> = emptySet()
         internal var waitingUnknownApp = false
         internal var waitingSince: Long? = null
         internal var waitingOwner: PhoneTasks.Owner? = null
@@ -77,8 +80,13 @@ class PhoneTaskSessions(
             internal set
     }
     class Admission internal constructor(internal val task: Task?, internal val epoch: Long, internal val refusal: String? = null,
-        internal val scopeEpoch: Long? = task?.tasks?.admissionEpoch(), internal val startedAt: Long) {
+        internal val scopeEpoch: Long? = task?.tasks?.admissionEpoch(), internal val startedAt: Long,
+        internal val caller: PhoneCaller? = null) {
         @Volatile internal var expired = false
+        // Capture the first expiry's clock fact before interrupting its runner.
+        @Volatile internal var expiredAt: Long? = null
+        // Set only by the operator before dispatch. Publish the original receipt before cleanup observers run.
+        internal var operatorReceipt: AtomicReference<ToolOutput>? = null
         internal var runner: Thread? = null // Protected by this Admission, including interrupt and detach.
     }
 
@@ -89,7 +97,10 @@ class PhoneTaskSessions(
 
     internal fun expire(a: Admission): ToolOutput {
         synchronized(a) {
-            a.expired = true
+            if (!a.expired) {
+                a.expiredAt = clock()
+                a.expired = true
+            }
             // Do not take a Thread out of this lock: it could return to the pool before interrupt.
             a.runner?.interrupt()
         }
@@ -122,8 +133,8 @@ class PhoneTaskSessions(
     private var legacy = Task(null, null, legacyTasks, legacyCore)
     private val entries = linkedMapOf(Key(null, null) to legacy)
     private val stoppedSessions = HashSet<String?>()
-    // Set only by the first screen-only fence; non-screen stops/resume/retire revoke it.
-    private val screenStoppedSessions = HashSet<String>()
+    // Ambient stops can recover into a new run; an explicit user stop revokes that option.
+    private val recoverableStoppedSessions = HashSet<String>()
     private val endedRuns = HashMap<Key, String>()
     private val retainedRuns = HashSet<Key>()
     private val lastAdmitted = mutableMapOf<String?, Task>()
@@ -170,16 +181,39 @@ class PhoneTaskSessions(
     /** Local on-device read, without a model task. Null means an existing owner is busy. */
     fun <T> readForSelfCheck(worker: SerialWorker, budgetMs: Long, maxTotalMs: Long, read: () -> T): SerialWorker.Outcome<T>? {
         val lease = tryReserveSelfCheck() ?: return null
+        return readReservedForSelfCheck(lease, worker, budgetMs, maxTotalMs) { read() }
+    }
+
+    internal class SelfCheckReadExpired : RuntimeException()
+
+    /** The same local lease, with a per-read guard and the original physical drain callback. */
+    internal fun <T> readReservedForSelfCheck(lease: SelfCheckLease, worker: SerialWorker,
+        budgetMs: Long, maxTotalMs: Long, onDrained: (Long) -> Unit = {},
+        read: (() -> Unit) -> T): SerialWorker.Outcome<T> {
+        val accepting = java.util.concurrent.atomic.AtomicBoolean(true)
+        val submittedAt = clock()
+        var bodyStartedAt = submittedAt
+        fun checkCurrent() {
+            if (!accepting.get() || !selfCheckCurrent(lease) || Thread.currentThread().isInterrupted)
+                throw InterruptedException()
+            val now = clock()
+            if (now - submittedAt > maxTotalMs || now - bodyStartedAt > budgetMs) throw SelfCheckReadExpired()
+        }
         try {
             val result = worker.run(budgetMs, maxTotalMs, owner = lease) {
+                bodyStartedAt = clock()
                 if (!selfCheckCurrent(lease) || Thread.currentThread().isInterrupted) throw InterruptedException()
-                read()
+                read(::checkCurrent)
             }
             return if (selfCheckCurrent(lease)) result else SerialWorker.Outcome.Interrupted
         } finally {
+            accepting.set(false)
             // Timeout/cancel may return before the original system read. Never release its
             // reservation until that exact body's finally has run, including across retire.
-            worker.afterDrained(lease) { releaseSelfCheck(lease) }
+            worker.afterDrained(lease) {
+                val endedAt = clock()
+                try { releaseSelfCheck(lease) } finally { onDrained(endedAt) }
+            }
         }
     }
 
@@ -188,23 +222,23 @@ class PhoneTaskSessions(
         val startedAt = clock()
         // Platform state reads may use Binder; bind their result to the current stop epoch.
         val readinessEpoch = synchronized(lock) { epoch }
-        val screenReady = attribution?.runLifecycle == 1 && screenRecoveryReady()
+        val ambientReady = attribution?.runLifecycle == 1 && recoveryReady()
         return synchronized(lock) {
             if (attribution?.runLifecycle == 1) modernCallerSeen = true
             // l10n:keep agent resource admission
-            if (selfCheck != null) return Admission(null, epoch, "本地自检正在占用手机，请稍后重试。", startedAt = startedAt)
+            if (selfCheck != null) return Admission(null, epoch, "本地自检正在占用手机，请稍后重试。", startedAt = startedAt, caller = attribution)
             // Runtime reset / an old task still winding down refuses this one call only.
             if (resetting || retiring.any { it.cancelling })
-                return Admission(null, epoch, "手机操控正在重置，这一条没有执行；稍后再试。", startedAt = startedAt) // l10n:keep agent reset result
+                return Admission(null, epoch, "手机操控正在重置，这一条没有执行；稍后再试。", startedAt = startedAt, caller = attribution) // l10n:keep agent reset result
             // B1 attribution alone does not prove the client can deliver an exact run end.
             val caller = attribution?.takeIf { it.runLifecycle == 1 }
             val key = Key(caller?.sessionId, caller?.runId)
             if (caller != null) {
-                if (key in endedRuns) return Admission(null, epoch, PhoneTasks.RUN_ENDED_MESSAGE, startedAt = startedAt)
-                if (entries[key]?.stopped == true) return Admission(null, epoch, PhoneTasks.STOPPED_MESSAGE, startedAt = startedAt)
-                if (caller.sessionId in stoppedSessions && !recoverScreenStop(key, screenReady && readinessEpoch == epoch))
-                    return Admission(null, epoch, PhoneTasks.STOPPED_MESSAGE, startedAt = startedAt)
-                if (!reserve(key)) return Admission(null, epoch, CAPACITY_MESSAGE, startedAt = startedAt)
+                if (key in endedRuns) return Admission(null, epoch, PhoneTasks.RUN_ENDED_MESSAGE, startedAt = startedAt, caller = attribution)
+                if (entries[key]?.stopped == true) return Admission(null, epoch, PhoneTasks.STOPPED_MESSAGE, startedAt = startedAt, caller = attribution)
+                if (caller.sessionId in stoppedSessions && !recoverAmbientStop(key, ambientReady && readinessEpoch == epoch))
+                    return Admission(null, epoch, PhoneTasks.STOPPED_MESSAGE, startedAt = startedAt, caller = attribution)
+                if (!reserve(key)) return Admission(null, epoch, CAPACITY_MESSAGE, startedAt = startedAt, caller = attribution)
             }
             val task = entries.getOrPut(key) {
                 val tasks = PhoneTasks(clock = clock, idleMs = Long.MAX_VALUE, idSource = idSource)
@@ -212,14 +246,14 @@ class PhoneTaskSessions(
             }
             if (!blocked(task) && !task.closing) lastAdmitted[task.sessionId] = task
             task.pending++
-            Admission(task, epoch, startedAt = startedAt)
+            Admission(task, epoch, startedAt = startedAt, caller = attribution)
         }
     }
 
     // Registry lock held. Never clear a stopped Task or its old admission/owner fence.
-    private fun recoverScreenStop(key: Key, screenReady: Boolean): Boolean {
+    private fun recoverAmbientStop(key: Key, ambientReady: Boolean): Boolean {
         val sessionId = key.sessionId ?: return false
-        if (key in entries || sessionId !in screenStoppedSessions || !screenReady) return false
+        if (key in entries || sessionId !in recoverableStoppedSessions || !ambientReady) return false
         val records = (entries.values + retiring).filter { it.sessionId == sessionId }
         if (records.any { it.pending > 0 || it.running || it.closing || it.cancelling || it.cleanupFailed ||
                 it.journalFailed || !it.resourcesReleased || it.skillScope?.settled == false ||
@@ -227,7 +261,7 @@ class PhoneTaskSessions(
         // Cold/queued records from before the stop are old runs too.
         records.forEach { it.stopped = true }
         stoppedSessions -= sessionId
-        screenStoppedSessions -= sessionId
+        recoverableStoppedSessions -= sessionId
         return true
     }
 
@@ -243,7 +277,10 @@ class PhoneTaskSessions(
         outcomes: PhoneSkillOutcomes?): ToolOutput {
         synchronized(admission) { admission.runner = Thread.currentThread() }
         try {
-            return runAdmitted(admission, name, args, replay, selections, outcomes)
+            return if (trace == null) runAdmitted(admission, name, args, replay, selections, outcomes)
+            else trace.call(admission.task?.tasks, admission.caller, name, admission.startedAt) {
+                runAdmitted(admission, name, args, replay, selections, outcomes)
+            }
         } finally {
             synchronized(admission) {
                 admission.runner = null
@@ -265,7 +302,8 @@ class PhoneTaskSessions(
             if (replay != null && (task.sessionId != replay.request.session || task.runId != replay.run))
                 return ToolOutput("路线调用身份与原准备不匹配，未执行。", isError = true) // l10n:keep replay result
             if (remainingMs(admission) <= 0) return deadlineOutput()
-            journal?.refusal()?.let { return ToolOutput(it, isError = true) }
+            val callJournal = if (name == PhoneToolCatalog.APPS) null else journal
+            callJournal?.refusal()?.let { return ToolOutput(it, isError = true) }
             if (replay == null) task.core.rejection(name)?.let { return it }
             synchronized(lock) {
                 while (task.running && live(admission) && !blocked(task) && !task.closing) {
@@ -289,6 +327,7 @@ class PhoneTaskSessions(
             if (remainingMs(admission) <= 0) return deadlineOutput()
             owner = when (val b = task.tasks.begin(admission.scopeEpoch)) {
                 is PhoneTasks.Begin.Go -> {
+                    trace?.bind(b.owner)
                     if (b.newTask) {
                         // A legacy idle rollover can create a scope before its old inactive
                         // listener settles. Do not overwrite that old trace/resource identity.
@@ -315,7 +354,7 @@ class PhoneTaskSessions(
                 }
                 is PhoneTasks.Begin.Refused -> return ToolOutput(b.message, isError = true)
             }
-            if (journal != null) {
+            if (callJournal != null) {
                 val previous = synchronized(lock) { task.journalRecord }
                 if (previous != null && (previous.taskId != owner.taskId || previous.lifecycle != owner.lifecycle)) {
                     // A real owner replacement (including clearStop) cannot overwrite an old token.
@@ -328,13 +367,13 @@ class PhoneTaskSessions(
                     }
                     if (!clearJournal(task)) return ToolOutput(PhoneTaskJournal.STORAGE_MESSAGE, isError = true)
                 }
-                val record = synchronized(lock) { task.journalRecord } ?: journal.record(owner)
+                val record = synchronized(lock) { task.journalRecord } ?: callJournal.record(owner)
                 synchronized(lock) {
                     if (!live(admission) || blocked(task) || !task.tasks.isCurrent(owner)) return stopped()
                     task.journalRecord = record
                 }
                 if (!task.journalMarked) {
-                    if (!journal.mark(record)) return ToolOutput(PhoneTaskJournal.STORAGE_MESSAGE, isError = true)
+                    if (!callJournal.mark(record)) return ToolOutput(PhoneTaskJournal.STORAGE_MESSAGE, isError = true)
                     synchronized(lock) { task.journalMarked = true }
                 }
                 synchronized(lock) {
@@ -346,7 +385,7 @@ class PhoneTaskSessions(
                 return if (remainingMs(admission) <= 0) deadlineOutput() else stopped()
             }
             if (remainingMs(admission) <= 0) return deadlineOutput()
-            val preparation = if (replay == null) task.core.prepareCall(name, args, owner)
+            val preparation = if (replay == null) task.core.prepareCall(name, args, owner) { remainingMs(admission) }
                 else task.core.prepareReplayCall(replay, checkNotNull(selections), checkNotNull(outcomes), owner)
             val call = when (val result = preparation) {
                 is Either.Left -> return result.value
@@ -373,33 +412,44 @@ class PhoneTaskSessions(
                 executionWorker = lane
                 lane
             }
-            return task.core.call(call, selected, { remainingMs(admission) })
+            return task.core.call(call, selected, { remainingMs(admission) },
+                deadlineReached = { admission.expiredAt?.let { it >= deadlineMs(admission) } })
+                .also { admission.operatorReceipt?.set(it) }
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
             return stopped()
         } finally {
+            // Core closes dispatched calls; admission failures still own the same prepared skill.
+            prepared?.closePlan(if (remainingMs(admission) <= 0) io.github.ccch1mneyyy.dsh_app.phone.runtime.PlanOutcome.TIMEOUT
+                else io.github.ccch1mneyyy.dsh_app.phone.runtime.PlanOutcome.STOPPED)
             task.tasks.callEnded(owner)
             synchronized(lock) { task.pending--; lock.notifyAll() }
             if (running) {
                 // A timed-out Future can return before its device body. Keep the task's
                 // execution slot and screen leases until that exact owner physically drains.
                 val completedCall = prepared
-                val drained = {
-                    synchronized(lock) {
-                        if (completedCall != null && completedCall.borrowedMainForBackgroundOpen &&
-                            completedCall.backgroundOpenConfirmed && live(admission) && !blocked(task) &&
-                            !task.closing && mainHolder === task) {
-                            task.tasks.runIfCurrent(completedCall.owner) { mainHolder = null }
-                        }
-                        // Keep this execution slot until the exact original MAIN decision is committed.
-                        task.activeWorker = null
-                        task.running = false
-                        clearWaiting(task)
-                        lock.notifyAll()
-                    }
-                    settled(task)
-                }
                 val original = executionWorker
+                val traceDrained = if (original == null) null else trace?.retainUntilDrained()
+                val drained = {
+                    try {
+                        synchronized(lock) {
+                            if (completedCall != null && completedCall.borrowedMainForBackgroundOpen &&
+                                (completedCall.backgroundOpenConfirmed || completedCall.planPreflightRejected) &&
+                                live(admission) && !blocked(task) &&
+                                !task.closing && mainHolder === task) {
+                                task.tasks.runIfCurrent(completedCall.owner) { mainHolder = null }
+                            }
+                            // Keep this execution slot until the exact original MAIN decision is committed.
+                            task.activeWorker = null
+                            task.running = false
+                            clearWaiting(task)
+                            lock.notifyAll()
+                        }
+                        settled(task)
+                    } finally {
+                        traceDrained?.invoke()
+                    }
+                }
                 if (original == null) drained() else original.afterDrained(task.tasks, drained)
             } else settled(task)
             changed()
@@ -416,13 +466,13 @@ class PhoneTaskSessions(
     private fun blocked(task: Task) = task.journalFailed || task.cancelling || task.retired != null || task.cleanupFailed || task.endRequested || task.sessionId != null && (task.stopped || task.sessionId in stoppedSessions)
     private fun stopped() = ToolOutput(PhoneTasks.STOPPED_MESSAGE + "。", isError = true)
 
-    private fun appBlockers(task: Task, known: PhoneAppIdentity?, unknown: Boolean): List<Task> =
+    private fun appBlockers(task: Task, known: Set<PhoneAppIdentity>, unknown: Boolean): List<Task> =
         appHolders.filter { holder -> holder !== task && (unknown ||
-            known != null && (holder.holdsUnknownApp || holder.heldApps.any {
-                it.packageName == known.packageName || it.uid == known.uid
+            known.isNotEmpty() && (holder.holdsUnknownApp || holder.heldApps.any { held ->
+                known.any { it.packageName == held.packageName || it.uid == held.uid }
             })) }
 
-    private fun mandatoryBlockers(task: Task, needed: List<PhoneScreen>, known: PhoneAppIdentity?, unknown: Boolean): Set<Task> =
+    private fun mandatoryBlockers(task: Task, needed: List<PhoneScreen>, known: Set<PhoneAppIdentity>, unknown: Boolean): Set<Task> =
         (listOfNotNull(mainHolder?.takeIf { PhoneScreen.MAIN in needed && it !== task }) +
             appBlockers(task, known, unknown)).toSet()
 
@@ -441,7 +491,7 @@ class PhoneTaskSessions(
         while (remaining.isNotEmpty()) {
             val retainedBackground = backgroundHolders.count { it in remaining }
             val removable = remaining.filter { candidate ->
-                mandatoryBlockers(candidate, candidate.waitingScreens, candidate.waitingApp,
+                mandatoryBlockers(candidate, candidate.waitingScreens, candidate.waitingApps,
                     candidate.waitingUnknownApp).none { it in remaining } &&
                     (!needsBackgroundSlot(candidate, candidate.waitingScreens) || limit > 0 && retainedBackground < limit)
             }
@@ -453,7 +503,7 @@ class PhoneTaskSessions(
 
     private fun clearWaiting(task: Task) {
         task.waitingScreens = emptyList()
-        task.waitingApp = null
+        task.waitingApps = emptySet()
         task.waitingUnknownApp = false
         task.waitingSince = null
         task.waitingOwner = null
@@ -461,9 +511,9 @@ class PhoneTaskSessions(
 
     private fun awaitResources(a: Admission, call: PhoneCore.PreparedCall): String? {
         val needed = call.screens
-        val known = call.knownApp
+        val known = call.knownApps
         val unknown = call.unknownApp
-        if (needed.isEmpty() && known == null && !unknown) return null
+        if (needed.isEmpty() && known.isEmpty() && !unknown) return null
         val started = clock()
         val until = started + 30_000
         val task = checkNotNull(a.task)
@@ -472,13 +522,13 @@ class PhoneTaskSessions(
         // without holding either monitor across platform work.
         fun acquire(): String? = synchronized(a) {
             if (remainingMs(a) <= 0) return@synchronized deadlineOutput().text
-            call.borrowedMainForBackgroundOpen = call.name == PhoneToolCatalog.OPEN &&
-                call.args.bool("background") == true && PhoneScreen.MAIN in needed && mainHolder == null
+            call.borrowedMainForBackgroundOpen = call.borrowsMainForBackgroundOpen &&
+                PhoneScreen.MAIN in needed && mainHolder == null
             if (PhoneScreen.MAIN in needed) mainHolder = task
             if (PhoneScreen.BACKGROUND in needed) backgroundHolders += task
-            if (known != null) task.heldApps += known
+            task.heldApps += known
             if (unknown) task.holdsUnknownApp = true
-            if (known != null || unknown) appHolders += task
+            if (known.isNotEmpty() || unknown) appHolders += task
             task.resourcesReleased = false
             task.resourceTaskId = call.owner.taskId
             null
@@ -486,15 +536,15 @@ class PhoneTaskSessions(
         synchronized(lock) {
             if (remainingMs(a) <= 0) return deadlineOutput().text
             if (!current()) return PhoneTasks.STOPPED_MESSAGE
-            if (known != null && known !in task.heldApps && task.heldApps.size >= MAX_APPS_PER_SCOPE)
-                return "本任务已保留 16 个应用身份，请结束并清理本任务后再打开其他应用。" // l10n:keep agent resource result
+            if ((task.heldApps + known).size > MAX_APPS_PER_SCOPE)
+                return "本任务最多可保留 16 个应用身份，请结束并清理本任务后再打开其他应用。" // l10n:keep agent resource result
             val limit = backgroundCapacity()
             if (needsBackgroundSlot(task, needed) && limit == 0) return BACKGROUND_UNAVAILABLE
             if (mandatoryBlockers(task, needed, known, unknown).isEmpty() &&
                 (!needsBackgroundSlot(task, needed) || backgroundHolders.size < limit)) return acquire()
             // Whole request, not the first blocker: another holder can appear before wakeup.
             task.waitingScreens = needed
-            task.waitingApp = known
+            task.waitingApps = known
             task.waitingUnknownApp = unknown
             task.waitingSince = started
             task.waitingOwner = call.owner
@@ -701,9 +751,10 @@ class PhoneTaskSessions(
         val state = task.retired ?: task.tasks.snapshot()
         val at = clock()
         val extra = synchronized(lock) {
-            val waitingApp = if (task.waitingSince == null || appBlockers(task, task.waitingApp, task.waitingUnknownApp).isEmpty()) null
+            val waitingApp = if (task.waitingSince == null || appBlockers(task, task.waitingApps, task.waitingUnknownApp).isEmpty()) null
                 else if (task.waitingUnknownApp) mapOf("kind" to "unknown")
-                else mapOf("kind" to "known", "packageName" to checkNotNull(task.waitingApp).packageName)
+                else task.waitingApps.firstOrNull { appBlockers(task, setOf(it), false).isNotEmpty() }
+                    ?.let { mapOf("kind" to "known", "packageName" to it.packageName) }
             mapOf("sessionId" to task.sessionId, "runId" to task.runId,
             "identity" to if (task.sessionId == null) "legacy" else "session",
             "backgroundSlot" to (task in backgroundHolders),
@@ -773,9 +824,10 @@ class PhoneTaskSessions(
                 it.cancelled = true
                 if (state.stopSource == PhoneTasks.StopSource.USER) it.userStopped = true
             }
-            if (task.sessionId != null) {
-                if (state.stopSource != PhoneTasks.StopSource.SCREEN_OFF) screenStoppedSessions -= task.sessionId
-                else if (task.sessionId !in stoppedSessions) screenStoppedSessions += task.sessionId
+            // An accepted run end already fences this run; cleanup must not stop its successor.
+            if (task.sessionId != null && !task.endRequested) {
+                if (state.stopSource == PhoneTasks.StopSource.USER) recoverableStoppedSessions -= task.sessionId
+                else if (task.sessionId !in stoppedSessions) recoverableStoppedSessions += task.sessionId
                 task.stopped = true
                 stoppedSessions += task.sessionId
             }
@@ -802,7 +854,7 @@ class PhoneTaskSessions(
                 val change = record.tasks.resumeForSnapshot(expected) ?: return false
                 record to change
             }
-            task.sessionId?.let { screenStoppedSessions -= it }
+            task.sessionId?.let { recoverableStoppedSessions -= it }
             stoppedSessions -= task.sessionId
             records.forEach { it.stopped = false }
             committed
@@ -839,7 +891,7 @@ class PhoneTaskSessions(
         task.stopped = false
         if (entries.values.none { it.sessionId == sessionId && it.stopped }) {
             stoppedSessions -= sessionId
-            screenStoppedSessions -= sessionId
+            recoverableStoppedSessions -= sessionId
         }
         if (task.endRequested) return null
         task.skillScope?.let { skill ->
@@ -885,7 +937,6 @@ class PhoneTaskSessions(
         val pending = synchronized(lock) {
             epoch++
             selfCheck?.sealed = true
-            if (source != PhoneTasks.StopSource.SCREEN_OFF) screenStoppedSessions.clear()
             entries.values.map { task ->
                 // A prior cancellation keeps responsibility for its external work. Still
                 // invalidate this lifetime now. An idle record must not gain a stop hold or
@@ -934,7 +985,7 @@ class PhoneTaskSessions(
                 endedRuns.clear()
                 retainedRuns.clear()
                 stoppedSessions.clear()
-                screenStoppedSessions.clear()
+                recoverableStoppedSessions.clear()
                 lastAdmitted.clear()
                 lock.notifyAll()
             }

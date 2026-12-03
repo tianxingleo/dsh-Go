@@ -5,6 +5,8 @@ import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillRoute
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillOutcomes
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillDrafts
 import io.github.ccch1mneyyy.dsh_app.phone.skills.PhoneSkillNavigationWitness
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeDispatch
+import io.github.ccch1mneyyy.dsh_app.phone.runtime.RuntimeWait
 import io.github.ccch1mneyyy.dsh_app.runtime.PhoneSkillBundleReader
 import java.time.ZoneId
 import java.util.concurrent.CountDownLatch
@@ -37,7 +39,6 @@ class PhoneCorePromptOwnerTest {
     private var prepareSystem: () -> Unit = {}
     private var afterRejectedStart: () -> Unit = {}
     private var afterStart: () -> Unit = {}
-    private var settle: () -> Unit = {}
     private var launchResult = SysResult(true, "launched")
     private var preparedTarget: SystemTarget = SystemTarget.Known(AppEntry("Example", PhoneAppIdentity("example.app", 10123)))
     private var preparedPackage: String? = null
@@ -75,7 +76,7 @@ class PhoneCorePromptOwnerTest {
         override fun zone() = ZoneId.of("UTC")
         override fun notifyFix(kind: String) {}
         override fun beforeHandoff(screen: PhoneScreen, owner: PhoneTasks.Owner): String? { beforeHandoff(owner); return null }
-        override fun sleep(ms: Long) { settle() }
+        override fun sleep(ms: Long) = error("Launch settling must use the driver wait")
         override fun system() = object : SystemApi {
             override fun apps(): List<AppEntry> { lookup(); return listOf(AppEntry("Example", PhoneAppIdentity("example.app", 10123))) }
             override fun isInstalled(pkg: String) = true
@@ -135,6 +136,12 @@ class PhoneCorePromptOwnerTest {
                 }
                 override fun close() { focusCloses++ }
             })
+        }
+        var awaitCalls = 0
+        var awaiting: () -> RuntimeDispatch? = { null }
+        override fun awaitRuntime(wait: RuntimeWait): RuntimeDispatch? {
+            awaitCalls++
+            return awaiting()
         }
         var reads = 0
         var writes = 0
@@ -762,13 +769,14 @@ class PhoneCorePromptOwnerTest {
     }
 
     @Test fun stoppingDuringSettlePreservesTheReturnedSystemResultWithoutReading() {
-        settle = { tasks.stop("stop during settle") }
+        main.awaiting = { tasks.stop("stop during settle"); null }
         val result = openApp()
         assertTrue(result.isError)
         assertTrue(result.text.startsWith(PhoneTasks.STOPPED_MESSAGE))
         assertTrue(result.text.contains("launched"))
         assertNull(result.image)
         assertEquals(1, launches)
+        assertEquals(1, main.awaitCalls)
         assertEquals(0, main.reads)
         assertEquals("stopped", core.log.last()!!.decision)
         assertTrue(core.log.last()!!.summary.contains("已尝试"))
@@ -776,15 +784,64 @@ class PhoneCorePromptOwnerTest {
     }
 
     @Test fun interruptedSettlePreservesTheReturnedSystemResult() {
-        settle = { throw InterruptedException("settle interrupted") }
+        main.awaiting = { throw InterruptedException("settle interrupted") }
         val result = openApp()
         assertTrue(result.isError)
         assertTrue(result.text.startsWith(PhoneTasks.STOPPED_MESSAGE))
         assertTrue(result.text.contains("launched"))
+        assertNull(result.image)
         assertEquals(1, launches)
+        assertEquals(1, main.awaitCalls)
         assertEquals(0, main.reads)
         assertEquals("stopped", core.log.last()!!.decision)
         assertTrue(core.log.last()!!.summary.contains("已尝试"))
+    }
+
+    @Test fun boundStoppingDuringSettlePreservesTheReturnedSystemResultWithoutReading() {
+        val owner = (tasks.begin() as PhoneTasks.Begin.Go).owner
+        boundMain = PhoneTaskObservations(tasks).bind(main, owner)
+        main.awaiting = { tasks.stop("stop during settle"); null }
+        assertStoppedSystemReceipt(openApp())
+    }
+
+    @Test fun boundInterruptedSettlePreservesTheReturnedSystemResultWithoutReading() {
+        val owner = (tasks.begin() as PhoneTasks.Begin.Go).owner
+        boundMain = PhoneTaskObservations(tasks).bind(main, owner)
+        main.awaiting = { throw InterruptedException("settle interrupted") }
+        assertStoppedSystemReceipt(openApp())
+    }
+
+    @Test fun boundSystemReceiptDoesNotCarryAnEarlierScreenAfterStop() {
+        val owner = (tasks.begin() as PhoneTasks.Begin.Go).owner
+        boundMain = PhoneTaskObservations(tasks).bind(main, owner)
+        main.observedText = "OLD_PRIVATE_SCREEN [1] Continue"
+        main.observedImage = byteArrayOf(1, 2, 3)
+        boundMain!!.observe(detail = false, image = true)
+        main.reads = 0
+        main.awaiting = { tasks.stop("stop during settle"); null }
+        val result = openApp()
+        assertStoppedSystemReceipt(result)
+        assertFalse(result.text.contains("OLD_PRIVATE_SCREEN"))
+        assertFalse(result.text.contains("[1]"))
+    }
+
+    private fun assertStoppedSystemReceipt(result: ToolOutput) {
+        assertTrue(result.text, result.isError)
+        assertTrue(result.text, result.text.startsWith(PhoneTasks.STOPPED_MESSAGE))
+        assertTrue(result.text, result.text.contains("launched"))
+        assertNull(result.image)
+        assertNull(result.openedPackage)
+        assertEquals(1, launches)
+        assertEquals(1, main.awaitCalls)
+        assertEquals(0, main.reads)
+        assertEquals("stopped", core.log.last()!!.decision)
+        assertTrue(core.log.last()!!.summary.contains("已尝试"))
+        assertFalse(core.log.last()!!.summary.contains("launched"))
+        val plan = checkNotNull(result.nativePlanResult)
+        assertEquals(io.github.ccch1mneyyy.dsh_app.phone.runtime.PlanOutcome.STOPPED, plan.outcome)
+        assertNull(plan.screen)
+        assertTrue(plan.candidates.isEmpty())
+        assertTrue(plan.steps.all { it.resolved == null && it.output == null })
     }
 
     @Test fun aFailedSystemReturnIsPreservedWhenItsOwnerWasReplaced() {

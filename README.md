@@ -2,7 +2,7 @@
 
 简体中文 · [English](README.en.md)
 
-基于 [DSH Go v1.5.0](https://github.com/ccch1mneyyy/dsh-Go/releases/tag/v1.5.0) 的社区派生版本，面向 HarmonyOS 原生环境，重点改善平板横屏和本地 Linux 的联网、存储及离线使用。
+基于 [DSH Go](https://github.com/ccch1mneyyy/dsh-Go) 的社区派生版本，面向 HarmonyOS 原生环境，重点改善平板横屏和本地 Linux 的联网、存储及离线使用。
 
 [查看发布与补丁](https://github.com/tianxingleo/dsh-go-for-harmonyos/releases/latest) · [鸿蒙构建说明](app/ohos/README.md) · [上游鸿蒙使用指南](docs/guide/harmony/README.md)
 

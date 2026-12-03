@@ -54,6 +54,8 @@ object Proto {
     const val DIR = "dir"
     const val WANT_IMAGE = "image"
     const val DETAIL = "detail"
+    /** Private auxiliary tap only; integer 1 requests revalidation on its existing fresh tree. */
+    const val LOCAL_DISMISS = "localDismiss"
 
     // ops
     const val OP_PREVIEW = "preview"
@@ -101,6 +103,14 @@ object Proto {
     // Optional local summary only; independent of image delivery.
     const val LOCAL_VISUAL = "localVisual"
     const val AFTER_LOCAL_VISUAL = "afterLocalVisual"
+    /** Opt-in: the App runs the shared waiter instead of the peer's fixed post-action sleep. */
+    const val RUNTIME_WAIT = "runtimeWait"
+    /** Ordinary element actions only: reuse their existing native tree for a passive diagnostic. */
+    const val CAPTURE_DISPATCH_OBSERVATION = "captureDispatchObservation"
+    const val DISPATCH_OBSERVATION = "dispatchObservation"
+    const val DISPATCH_OBSERVATION_VERSION = "dispatchObservationVersion"
+    const val DISPATCH_HAS_SECRETS = "dispatchHasSecrets"
+    const val DISPATCH_READ_PACKAGES = "dispatchReadPackages"
     const val AFTER_VISUAL = "afterVisual"
     const val VISUAL_CHANGE = "visualChange"
     const val COORDINATE_SCOPE_VERSION = "coordinateScopeVersion"
@@ -112,6 +122,9 @@ object Proto {
     const val COORDINATE_OBSERVATION = "coordinateObservation"
     const val COORDINATE_WIDTH = "coordinateWidth"
     const val COORDINATE_HEIGHT = "coordinateHeight"
+    // Response-only same-request native tree captured before coordinate injection.
+    const val COORDINATE_BEFORE = "coordinateBefore"
+    const val COORDINATE_BEFORE_VERSION = "coordinateBeforeVersion"
     const val OP_COORDINATE = "coordinate"
     const val GESTURE = "gesture"
     const val X = "x"
@@ -166,6 +179,7 @@ object Proto {
     // parallel element arrays (index i ↔ element id i+1)
     const val A_ROLE = "role"
     const val A_LABEL = "label"
+    const val A_INPUT_LABEL = "inputLabel"
     const val A_VIEW_ID = "viewId"
     const val A_STATES = "states"       // states joined by \u0001
     const val A_FLAGS = "flags"         // bit0 password, 1 secret, 2 editable, 3 clickable,
@@ -185,6 +199,8 @@ object Proto {
     const val FLAG_SCROLLABLE = 1 shl 5
     const val FLAG_SENSITIVE = 1 shl 6
     const val FLAG_FOCUSED = 1 shl 7
+    /** Positive raw description check, emitted only from a complete single window without secrets. */
+    const val FLAG_DISMISS_DESCRIPTION_SAFE = 1 shl 8
 }
 
 /** Stable reason codes → one short Chinese sentence for the model (after Phase's set). */

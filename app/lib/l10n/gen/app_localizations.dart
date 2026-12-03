@@ -62,8 +62,7 @@ import 'app_localizations_zh.dart';
 /// be consistent with the languages listed in the L10n.supportedLocales
 /// property.
 abstract class L10n {
-  L10n(String locale)
-    : localeName = intl.Intl.canonicalizedLocale(locale.toString());
+  L10n(String locale) : localeName = intl.Intl.canonicalizedLocale(locale.toString());
 
   final String localeName;
 
@@ -83,19 +82,15 @@ abstract class L10n {
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
   /// of delegates is preferred or required.
-  static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
-      <LocalizationsDelegate<dynamic>>[
-        delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-      ];
+  static const List<LocalizationsDelegate<dynamic>> localizationsDelegates = <LocalizationsDelegate<dynamic>>[
+    delegate,
+    GlobalMaterialLocalizations.delegate,
+    GlobalCupertinoLocalizations.delegate,
+    GlobalWidgetsLocalizations.delegate,
+  ];
 
   /// A list of this localizations delegate's supported locales.
-  static const List<Locale> supportedLocales = <Locale>[
-    Locale('en'),
-    Locale('zh'),
-  ];
+  static const List<Locale> supportedLocales = <Locale>[Locale('en'), Locale('zh')];
 
   /// No description provided for @a11yRestoreTitle.
   ///
@@ -2771,11 +2766,7 @@ abstract class L10n {
   ///
   /// In zh, this message translates to:
   /// **'{title} {detail}，用时 {duration}'**
-  String activityTraceSpanSemantics(
-    String title,
-    String detail,
-    String duration,
-  );
+  String activityTraceSpanSemantics(String title, String detail, String duration);
 
   /// No description provided for @activityTraceGroupSemantics.
   ///
@@ -8343,13 +8334,7 @@ abstract class L10n {
   ///
   /// In zh, this message translates to:
   /// **'{title}\n{objective}\n{status} · 第 {rounds}/{max} 轮'**
-  String chatCommandGoalSummary(
-    String title,
-    String objective,
-    String status,
-    int rounds,
-    int max,
-  );
+  String chatCommandGoalSummary(String title, String objective, String status, int rounds, int max);
 
   /// No description provided for @chatCommandFailed.
   ///
@@ -12732,11 +12717,7 @@ abstract class L10n {
   ///
   /// In zh, this message translates to:
   /// **'查看了 {entries} 项，其中 {supported} 份是所选格式，找到 {matches} 份符合日期的稿件。'**
-  String companionFindCoverage(
-    String entries,
-    String supported,
-    String matches,
-  );
+  String companionFindCoverage(String entries, String supported, String matches);
 
   /// No description provided for @companionFindEnumerationComplete.
   ///
@@ -13150,12 +13131,7 @@ abstract class L10n {
   ///
   /// In zh, this message translates to:
   /// **'修改这次对稿：{deadline}；{exit}；{queue}；{inputs}。两个原文件都别动。'**
-  String companionCompareAmendSource(
-    String deadline,
-    String exit,
-    String queue,
-    String inputs,
-  );
+  String companionCompareAmendSource(String deadline, String exit, String queue, String inputs);
 
   /// No description provided for @companionCompareChooseAgain.
   ///
@@ -13539,7 +13515,7 @@ abstract class L10n {
   /// No description provided for @companionScreenHint.
   ///
   /// In zh, this message translates to:
-  /// **'陪你一起看屏幕，看到有意思的就说出来；屏幕内容不会存下来，她只记得自己刚说过的几句'**
+  /// **'陪你一起看屏幕，看到有意思的就说出来；截图和屏幕上的原文都不会存下来'**
   String get companionScreenHint;
 
   /// No description provided for @companionScreenNeedsAccess.
@@ -13577,6 +13553,24 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'看图使用的模型'**
   String get companionScreenVisionModel;
+
+  /// No description provided for @companionScreenMemory.
+  ///
+  /// In zh, this message translates to:
+  /// **'看屏时的事也记住'**
+  String get companionScreenMemory;
+
+  /// No description provided for @companionScreenMemoryHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'一起看到的事、她说的话和你的回应，会记成你们的共同回忆和她的日记'**
+  String get companionScreenMemoryHint;
+
+  /// No description provided for @companionScreenMemoryNotSaved.
+  ///
+  /// In zh, this message translates to:
+  /// **'这个选择没能保存，重启后可能会恢复原样'**
+  String get companionScreenMemoryNotSaved;
 
   /// No description provided for @companionScreenVisionChoose.
   ///
@@ -17476,21 +17470,13 @@ abstract class L10n {
   ///
   /// In zh, this message translates to:
   /// **'每月 {days} 日且{weekdays}{months}'**
-  String featuresCronMonthDaysAndWeekdays(
-    String days,
-    String weekdays,
-    String months,
-  );
+  String featuresCronMonthDaysAndWeekdays(String days, String weekdays, String months);
 
   /// No description provided for @featuresCronMonthDaysOrWeekdays.
   ///
   /// In zh, this message translates to:
   /// **'每月 {days} 日或{weekdays}{months}'**
-  String featuresCronMonthDaysOrWeekdays(
-    String days,
-    String weekdays,
-    String months,
-  );
+  String featuresCronMonthDaysOrWeekdays(String days, String weekdays, String months);
 
   /// No description provided for @featuresCronHourRange.
   ///
@@ -18708,12 +18694,7 @@ abstract class L10n {
   ///
   /// In zh, this message translates to:
   /// **'更新 Agent 预设「{name}」（{id}）：在工作区写下这两个文件（内容原样），用 plugin_manager 先移除组合包 `{replacing}`，再用 install_bundle 安装 `{directory}` 目录。只做这些。\n\n'**
-  String featuresPresetUpdateRequest(
-    String name,
-    String id,
-    String replacing,
-    String directory,
-  );
+  String featuresPresetUpdateRequest(String name, String id, String replacing, String directory);
 
   /// No description provided for @featuresZoneThisPhone.
   ///
@@ -18732,6 +18713,78 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'恢复默认'**
   String get featuresPermissionResetDefault;
+
+  /// No description provided for @feelSection.
+  ///
+  /// In zh, this message translates to:
+  /// **'声音与触感'**
+  String get feelSection;
+
+  /// No description provided for @feelHaptics.
+  ///
+  /// In zh, this message translates to:
+  /// **'触感反馈'**
+  String get feelHaptics;
+
+  /// No description provided for @feelHapticsHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'点按和切换时轻震；完成、等你确认、提问、出错各有自己的节奏'**
+  String get feelHapticsHint;
+
+  /// No description provided for @feelStreamHaptics.
+  ///
+  /// In zh, this message translates to:
+  /// **'回复输出时轻震'**
+  String get feelStreamHaptics;
+
+  /// No description provided for @feelStreamHapticsHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'回复出来时跟着轻震：文字很轻，新段落稍重，代码更脆，工具开始和返回各一下'**
+  String get feelStreamHapticsHint;
+
+  /// No description provided for @feelSounds.
+  ///
+  /// In zh, this message translates to:
+  /// **'界面音效'**
+  String get feelSounds;
+
+  /// No description provided for @feelSoundsHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'发送、回复完成或停下、等你确认、提问、出错、拨开关、长按、语音开关和切换模式时的提示音；手机静音时不响'**
+  String get feelSoundsHint;
+
+  /// No description provided for @feelLaunchSound.
+  ///
+  /// In zh, this message translates to:
+  /// **'启动音'**
+  String get feelLaunchSound;
+
+  /// No description provided for @feelLaunchSoundHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开 App 时，启动画面配一段短音'**
+  String get feelLaunchSoundHint;
+
+  /// No description provided for @searchKwFeelHaptics.
+  ///
+  /// In zh, this message translates to:
+  /// **'震动,振动,触感,触觉,马达,线性马达,haptic'**
+  String get searchKwFeelHaptics;
+
+  /// No description provided for @searchKwFeelSounds.
+  ///
+  /// In zh, this message translates to:
+  /// **'声音,音效,提示音,完成提示,静音,sound'**
+  String get searchKwFeelSounds;
+
+  /// No description provided for @searchKwFeelLaunchSound.
+  ///
+  /// In zh, this message translates to:
+  /// **'启动音,开机音,启动音效,启动动画,开屏,launch sound'**
+  String get searchKwFeelLaunchSound;
 
   /// No description provided for @fileImageName.
   ///
@@ -21313,6 +21366,18 @@ abstract class L10n {
   /// **'黑色'**
   String get launchBackdropBlack;
 
+  /// No description provided for @launchSound.
+  ///
+  /// In zh, this message translates to:
+  /// **'播放声音'**
+  String get launchSound;
+
+  /// No description provided for @launchSoundHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'视频自带的声音，手机静音或振动时不响'**
+  String get launchSoundHint;
+
   /// No description provided for @launchReplace.
   ///
   /// In zh, this message translates to:
@@ -21466,7 +21531,7 @@ abstract class L10n {
   /// No description provided for @searchKwLaunchScreen.
   ///
   /// In zh, this message translates to:
-  /// **'开屏,启动动画,闪屏,开机画面,欢迎画面'**
+  /// **'开屏,启动动画,闪屏,开机画面,欢迎画面,启动声音,开屏视频'**
   String get searchKwLaunchScreen;
 
   /// No description provided for @searchKwIconShortcut.
@@ -26965,6 +27030,30 @@ abstract class L10n {
   /// **'检查手机操控'**
   String get phoneSelfCheckTitle;
 
+  /// No description provided for @phoneOperatorModelTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'快速操控'**
+  String get phoneOperatorModelTitle;
+
+  /// No description provided for @phoneOperatorModelHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'选一个快的模型后，主模型只交代目标，手机上的每一步交给它来定，思考开到最低。主模型本身就快时，关着反而更快。'**
+  String get phoneOperatorModelHint;
+
+  /// No description provided for @phoneOperatorModelOff.
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭'**
+  String get phoneOperatorModelOff;
+
+  /// No description provided for @phoneOperatorModelOffDetail.
+  ///
+  /// In zh, this message translates to:
+  /// **'主模型直接操作手机'**
+  String get phoneOperatorModelOffDetail;
+
   /// No description provided for @phoneSelfCheckTechnicalDetails.
   ///
   /// In zh, this message translates to:
@@ -26988,6 +27077,18 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'部分自检：仅已观察的项目有结果'**
   String get phoneSelfCheckPartial;
+
+  /// No description provided for @phoneTraceSelfCheckScope.
+  ///
+  /// In zh, this message translates to:
+  /// **'在本机读取当前屏幕三次，并保存、读回各次调用的计时记录。不会调用模型。这项检查独立于上面的后台自检报告。'**
+  String get phoneTraceSelfCheckScope;
+
+  /// No description provided for @phoneTraceSelfCheckTiming.
+  ///
+  /// In zh, this message translates to:
+  /// **'T 从发起本轮读屏到实际执行结束，不包含之后的保存与读回。Σ 是三个读取调用区间之和，R = T − Σ。区间完整、有序且 R 非负时，加和检查才通过。实际 0 毫秒保留原值；非零条件单独判断。'**
+  String get phoneTraceSelfCheckTiming;
 
   /// No description provided for @phoneSelfCheckScope.
   ///
@@ -27151,6 +27252,18 @@ abstract class L10n {
   /// **'无法保存或读取任务结束记录。请重试；这不表示后台资源已清理。'**
   String get phoneInterruptionStorageError;
 
+  /// No description provided for @phoneInterruptionCorrupt.
+  ///
+  /// In zh, this message translates to:
+  /// **'旧操作可能已经生效。重建只处理这份损坏的任务记录，不会重放操作。'**
+  String get phoneInterruptionCorrupt;
+
+  /// No description provided for @phoneInterruptionRebuild.
+  ///
+  /// In zh, this message translates to:
+  /// **'重建记录'**
+  String get phoneInterruptionRebuild;
+
   /// No description provided for @phoneInterruptionHint.
   ///
   /// In zh, this message translates to:
@@ -27180,6 +27293,18 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'文字识别'**
   String get phoneLocalOcrTitle;
+
+  /// No description provided for @phoneAutoDismissTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动点掉弹窗'**
+  String get phoneAutoDismissTitle;
+
+  /// No description provided for @phoneAutoDismissSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'等页面时遇到「跳过」「以后再说」「我知道了」这类按钮，直接点掉，不用再问模型。'**
+  String get phoneAutoDismissSummary;
 
   /// No description provided for @phoneLocalOcrUnknown.
   ///
@@ -27936,6 +28061,366 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'技能、学会、熟练、沉淀、存成技能、做法'**
   String get searchKwPhoneSkills;
+
+  /// No description provided for @phoneSkillScriptTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'回放脚本'**
+  String get phoneSkillScriptTitle;
+
+  /// No description provided for @phoneSkillScriptStepCount.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 步'**
+  String phoneSkillScriptStepCount(int count);
+
+  /// No description provided for @phoneSkillScriptParameters.
+  ///
+  /// In zh, this message translates to:
+  /// **'参数'**
+  String get phoneSkillScriptParameters;
+
+  /// No description provided for @phoneSkillScriptStepsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'步骤'**
+  String get phoneSkillScriptStepsTitle;
+
+  /// No description provided for @phoneSkillScriptParamFrom.
+  ///
+  /// In zh, this message translates to:
+  /// **'来自「{label}」输入框'**
+  String phoneSkillScriptParamFrom(String label);
+
+  /// No description provided for @phoneSkillScriptNote.
+  ///
+  /// In zh, this message translates to:
+  /// **'脚本是从你成功做过的一次任务里学来的。回放时手机按顺序执行，哪一步对不上就停下，交给模型接着做。'**
+  String get phoneSkillScriptNote;
+
+  /// No description provided for @phoneSkillScriptRelearn.
+  ///
+  /// In zh, this message translates to:
+  /// **'应用更新过。下次回放偏离时会重新学。'**
+  String get phoneSkillScriptRelearn;
+
+  /// No description provided for @phoneSkillStepOpen.
+  ///
+  /// In zh, this message translates to:
+  /// **'打开{app}'**
+  String phoneSkillStepOpen(String app);
+
+  /// No description provided for @phoneSkillStepTap.
+  ///
+  /// In zh, this message translates to:
+  /// **'点{target}'**
+  String phoneSkillStepTap(String target);
+
+  /// No description provided for @phoneSkillStepLongPress.
+  ///
+  /// In zh, this message translates to:
+  /// **'长按{target}'**
+  String phoneSkillStepLongPress(String target);
+
+  /// No description provided for @phoneSkillStepType.
+  ///
+  /// In zh, this message translates to:
+  /// **'在{target}输入{text}'**
+  String phoneSkillStepType(String target, String text);
+
+  /// No description provided for @phoneSkillStepTypeFocused.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入{text}'**
+  String phoneSkillStepTypeFocused(String text);
+
+  /// No description provided for @phoneSkillStepSubmit.
+  ///
+  /// In zh, this message translates to:
+  /// **'并提交'**
+  String get phoneSkillStepSubmit;
+
+  /// No description provided for @phoneSkillStepScroll.
+  ///
+  /// In zh, this message translates to:
+  /// **'向{dir}滑'**
+  String phoneSkillStepScroll(String dir);
+
+  /// No description provided for @phoneSkillStepKey.
+  ///
+  /// In zh, this message translates to:
+  /// **'按{key}'**
+  String phoneSkillStepKey(String key);
+
+  /// No description provided for @phoneSkillStepWait.
+  ///
+  /// In zh, this message translates to:
+  /// **'等到{condition}'**
+  String phoneSkillStepWait(String condition);
+
+  /// No description provided for @phoneSkillStepCollect.
+  ///
+  /// In zh, this message translates to:
+  /// **'采集{target}里的内容'**
+  String phoneSkillStepCollect(String target);
+
+  /// No description provided for @phoneSkillStepCollectUntil.
+  ///
+  /// In zh, this message translates to:
+  /// **'采集{target}里的内容，直到出现{until}'**
+  String phoneSkillStepCollectUntil(String target, String until);
+
+  /// No description provided for @phoneSkillStepRead.
+  ///
+  /// In zh, this message translates to:
+  /// **'读一下屏幕'**
+  String get phoneSkillStepRead;
+
+  /// No description provided for @phoneSkillStepOptional.
+  ///
+  /// In zh, this message translates to:
+  /// **'（有就做）'**
+  String get phoneSkillStepOptional;
+
+  /// No description provided for @phoneSkillStepExpect.
+  ///
+  /// In zh, this message translates to:
+  /// **'应看到：{condition}'**
+  String phoneSkillStepExpect(String condition);
+
+  /// No description provided for @phoneSkillConditionExists.
+  ///
+  /// In zh, this message translates to:
+  /// **'出现{target}'**
+  String phoneSkillConditionExists(String target);
+
+  /// No description provided for @phoneSkillConditionGone.
+  ///
+  /// In zh, this message translates to:
+  /// **'{target}消失'**
+  String phoneSkillConditionGone(String target);
+
+  /// No description provided for @phoneSkillConditionApp.
+  ///
+  /// In zh, this message translates to:
+  /// **'进入{app}'**
+  String phoneSkillConditionApp(String app);
+
+  /// No description provided for @phoneSkillConditionChanged.
+  ///
+  /// In zh, this message translates to:
+  /// **'界面变化'**
+  String get phoneSkillConditionChanged;
+
+  /// No description provided for @phoneSkillConditionTextEquals.
+  ///
+  /// In zh, this message translates to:
+  /// **'{target}显示为{text}'**
+  String phoneSkillConditionTextEquals(String target, String text);
+
+  /// No description provided for @phoneSkillConditionOr.
+  ///
+  /// In zh, this message translates to:
+  /// **'或'**
+  String get phoneSkillConditionOr;
+
+  /// No description provided for @phoneSkillConditionAnd.
+  ///
+  /// In zh, this message translates to:
+  /// **'且'**
+  String get phoneSkillConditionAnd;
+
+  /// No description provided for @phoneSkillQuoted.
+  ///
+  /// In zh, this message translates to:
+  /// **'「{text}」'**
+  String phoneSkillQuoted(String text);
+
+  /// No description provided for @phoneSkillTargetAny.
+  ///
+  /// In zh, this message translates to:
+  /// **'某个控件'**
+  String get phoneSkillTargetAny;
+
+  /// No description provided for @phoneSkillTargetFocused.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前输入框'**
+  String get phoneSkillTargetFocused;
+
+  /// No description provided for @phoneSkillTargetWithin.
+  ///
+  /// In zh, this message translates to:
+  /// **'{container}里的{target}'**
+  String phoneSkillTargetWithin(String target, String container);
+
+  /// No description provided for @phoneSkillTargetIndex.
+  ///
+  /// In zh, this message translates to:
+  /// **'第 {n} 个{target}'**
+  String phoneSkillTargetIndex(String target, int n);
+
+  /// No description provided for @phoneSkillRoleButton.
+  ///
+  /// In zh, this message translates to:
+  /// **'按钮'**
+  String get phoneSkillRoleButton;
+
+  /// No description provided for @phoneSkillRoleInput.
+  ///
+  /// In zh, this message translates to:
+  /// **'输入框'**
+  String get phoneSkillRoleInput;
+
+  /// No description provided for @phoneSkillRoleList.
+  ///
+  /// In zh, this message translates to:
+  /// **'列表'**
+  String get phoneSkillRoleList;
+
+  /// No description provided for @phoneSkillRoleTab.
+  ///
+  /// In zh, this message translates to:
+  /// **'标签'**
+  String get phoneSkillRoleTab;
+
+  /// No description provided for @phoneSkillRoleSwitch.
+  ///
+  /// In zh, this message translates to:
+  /// **'开关'**
+  String get phoneSkillRoleSwitch;
+
+  /// No description provided for @phoneSkillRoleCheckbox.
+  ///
+  /// In zh, this message translates to:
+  /// **'勾选框'**
+  String get phoneSkillRoleCheckbox;
+
+  /// No description provided for @phoneSkillRoleImage.
+  ///
+  /// In zh, this message translates to:
+  /// **'图片'**
+  String get phoneSkillRoleImage;
+
+  /// No description provided for @phoneSkillRoleLink.
+  ///
+  /// In zh, this message translates to:
+  /// **'链接'**
+  String get phoneSkillRoleLink;
+
+  /// No description provided for @phoneSkillDirUp.
+  ///
+  /// In zh, this message translates to:
+  /// **'上'**
+  String get phoneSkillDirUp;
+
+  /// No description provided for @phoneSkillDirDown.
+  ///
+  /// In zh, this message translates to:
+  /// **'下'**
+  String get phoneSkillDirDown;
+
+  /// No description provided for @phoneSkillDirLeft.
+  ///
+  /// In zh, this message translates to:
+  /// **'左'**
+  String get phoneSkillDirLeft;
+
+  /// No description provided for @phoneSkillDirRight.
+  ///
+  /// In zh, this message translates to:
+  /// **'右'**
+  String get phoneSkillDirRight;
+
+  /// No description provided for @phoneSkillKeyBack.
+  ///
+  /// In zh, this message translates to:
+  /// **'返回键'**
+  String get phoneSkillKeyBack;
+
+  /// No description provided for @phoneSkillKeyHome.
+  ///
+  /// In zh, this message translates to:
+  /// **'主页键'**
+  String get phoneSkillKeyHome;
+
+  /// No description provided for @phoneSkillKeyEnter.
+  ///
+  /// In zh, this message translates to:
+  /// **'回车'**
+  String get phoneSkillKeyEnter;
+
+  /// No description provided for @phoneSkillConditionGroup.
+  ///
+  /// In zh, this message translates to:
+  /// **'（{text}）'**
+  String phoneSkillConditionGroup(String text);
+
+  /// No description provided for @phoneSkillStepPageCap.
+  ///
+  /// In zh, this message translates to:
+  /// **'，最多翻 {pages} 页'**
+  String phoneSkillStepPageCap(int pages);
+
+  /// No description provided for @phoneSkillStepScrollIn.
+  ///
+  /// In zh, this message translates to:
+  /// **'在{target}里向{dir}滑'**
+  String phoneSkillStepScrollIn(String target, String dir);
+
+  /// No description provided for @phoneSkillScriptRemove.
+  ///
+  /// In zh, this message translates to:
+  /// **'不再自动回放'**
+  String get phoneSkillScriptRemove;
+
+  /// No description provided for @phoneSkillScriptRemoveTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'不再自动回放这个技能？'**
+  String get phoneSkillScriptRemoveTitle;
+
+  /// No description provided for @phoneSkillScriptRemoveBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'脚本会删掉，技能留着，之后由模型一步步做。想找回，可以在技能详情里点「恢复上一版」。'**
+  String get phoneSkillScriptRemoveBody;
+
+  /// No description provided for @phoneSkillScriptRemoveConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'不再回放'**
+  String get phoneSkillScriptRemoveConfirm;
+
+  /// No description provided for @phoneSkillScriptRemoved.
+  ///
+  /// In zh, this message translates to:
+  /// **'已改为由模型一步步做'**
+  String get phoneSkillScriptRemoved;
+
+  /// No description provided for @phoneSkillScriptRenameTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'参数名'**
+  String get phoneSkillScriptRenameTitle;
+
+  /// No description provided for @phoneSkillScriptRenameHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'模型回放时用这个名字传值'**
+  String get phoneSkillScriptRenameHint;
+
+  /// No description provided for @phoneSkillScriptRenamed.
+  ///
+  /// In zh, this message translates to:
+  /// **'已改名'**
+  String get phoneSkillScriptRenamed;
+
+  /// No description provided for @phoneSkillScriptGone.
+  ///
+  /// In zh, this message translates to:
+  /// **'这个技能已经没有回放脚本了。'**
+  String get phoneSkillScriptGone;
 
   /// No description provided for @phoneModeTitle.
   ///
@@ -29125,6 +29610,36 @@ abstract class L10n {
   /// **'这台主机的设置是只读的'**
   String get pluginsSettingsReadOnly;
 
+  /// No description provided for @pluginsImportLocal.
+  ///
+  /// In zh, this message translates to:
+  /// **'从本地导入'**
+  String get pluginsImportLocal;
+
+  /// No description provided for @pluginsImportLocalConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'包名：{name} · 版本：{version}\n\n插件代码会在这台手机的本机引擎中运行。\n\n请只安装你信任的软件包。'**
+  String pluginsImportLocalConfirm(String name, String version);
+
+  /// No description provided for @pluginsImportLocalInvalid.
+  ///
+  /// In zh, this message translates to:
+  /// **'请选择用 npm pack 打包的 .tgz DSH 插件。'**
+  String get pluginsImportLocalInvalid;
+
+  /// No description provided for @pluginsImportLocalTooLarge.
+  ///
+  /// In zh, this message translates to:
+  /// **'软件包过大：压缩包不能超过 32 MB，解压后不能超过 128 MB。'**
+  String get pluginsImportLocalTooLarge;
+
+  /// No description provided for @pluginsImportLocalReadFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'没能读取或保存软件包，请重新选择文件。'**
+  String get pluginsImportLocalReadFailed;
+
   /// No description provided for @pluginsImportLocalOnly.
   ///
   /// In zh, this message translates to:
@@ -29723,10 +30238,7 @@ abstract class L10n {
   ///
   /// In zh, this message translates to:
   /// **'需要 DSH {requiredVersion}，当前 {currentVersion}，未加载'**
-  String pluginsRequiresDshVersion(
-    String requiredVersion,
-    String currentVersion,
-  );
+  String pluginsRequiresDshVersion(String requiredVersion, String currentVersion);
 
   /// No description provided for @pluginsLoadFailure.
   ///
@@ -31676,12 +32188,7 @@ abstract class L10n {
   ///
   /// In zh, this message translates to:
   /// **'{mode}：{before} 已校正为 {after}，对比度至少 {minimum}:1'**
-  String plugViewContrastAdjusted(
-    String mode,
-    String before,
-    String after,
-    String minimum,
-  );
+  String plugViewContrastAdjusted(String mode, String before, String after, String minimum);
 
   /// No description provided for @plugViewRichLimit.
   ///
@@ -31724,6 +32231,12 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'已关闭'**
   String get pullRequestClosed;
+
+  /// No description provided for @pullRequestOpen.
+  ///
+  /// In zh, this message translates to:
+  /// **'开着'**
+  String get pullRequestOpen;
 
   /// No description provided for @pullRequestChecksShort.
   ///
@@ -31844,6 +32357,18 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'只列出了前 100 项'**
   String get pullRequestChecksTruncated;
+
+  /// No description provided for @pullRequestChecksShowRest.
+  ///
+  /// In zh, this message translates to:
+  /// **'其余 {count} 项'**
+  String pullRequestChecksShowRest(int count);
+
+  /// No description provided for @pullRequestChecksHideRest.
+  ///
+  /// In zh, this message translates to:
+  /// **'收起'**
+  String get pullRequestChecksHideRest;
 
   /// No description provided for @pullRequestReview.
   ///
@@ -34429,11 +34954,7 @@ abstract class L10n {
   ///
   /// In zh, this message translates to:
   /// **'确认主机重装或更换后，可在主机设置中重置指纹。\n已记住：{saved}\n这次收到：{received}（{type}）'**
-  String remoteHostKeyMismatchDetail(
-    String saved,
-    String received,
-    String type,
-  );
+  String remoteHostKeyMismatchDetail(String saved, String received, String type);
 
   /// No description provided for @remoteForumCompactReplies.
   ///
@@ -38446,7 +38967,7 @@ abstract class L10n {
   /// No description provided for @speechAccountUnusable.
   ///
   /// In zh, this message translates to:
-  /// **'已登录的账号在这里付不了 DeepSeek 语音：当前连接的 DSH 版本较旧（更新后就行），或正经 DSH Remote 中继连接。在设置里填 DeepSeek API Key 就能用'**
+  /// **'已登录的DeepSeek账号无法直接使用语音功能。\n请填入DeepSeek API Key。'**
   String get speechAccountUnusable;
 
   /// No description provided for @speechSignIn.
@@ -39078,6 +39599,24 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'给 DSH Go 点个 star'**
   String get starSettingsTitle;
+
+  /// The one-month anniversary ask's title (shown once to everyone, the public beta's first month). The word joiner keeps the ~ with the word before it.
+  ///
+  /// In zh, this message translates to:
+  /// **'DSH Go 满月啦⁠~'**
+  String get starMonthTitle;
+
+  /// No description provided for @starMonthBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'公测一个月，DSH Go 发了 20 多个版本、加了超多新功能，而且一直免费开源。Star 越多，就有越多人能发现它——满月这天，能不能点一颗支持一下？'**
+  String get starMonthBody;
+
+  /// No description provided for @starMonthPlea.
+  ///
+  /// In zh, this message translates to:
+  /// **'已经有 3.5 万多位朋友点亮了星星，就差你这一颗啦⁠~ 一起助力 AI 普惠的梦想！'**
+  String get starMonthPlea;
 
   /// No description provided for @hubStartPage.
   ///
@@ -41279,11 +41818,7 @@ abstract class L10n {
   ///
   /// In zh, this message translates to:
   /// **'换用{registry}下载（第 {attempt}/{attempts} 个源）'**
-  String statePluginRegistryProgress(
-    String registry,
-    int attempt,
-    int attempts,
-  );
+  String statePluginRegistryProgress(String registry, int attempt, int attempts);
 
   /// No description provided for @stateProviderServiceUnavailable.
   ///
@@ -51671,6 +52206,90 @@ abstract class L10n {
   /// **'在网页版查看'**
   String get viewUiDialectNote;
 
+  /// No description provided for @viewShowSource.
+  ///
+  /// In zh, this message translates to:
+  /// **'看源码'**
+  String get viewShowSource;
+
+  /// No description provided for @viewShowRendered.
+  ///
+  /// In zh, this message translates to:
+  /// **'看效果'**
+  String get viewShowRendered;
+
+  /// No description provided for @viewPageClosed.
+  ///
+  /// In zh, this message translates to:
+  /// **'网页已关闭'**
+  String get viewPageClosed;
+
+  /// No description provided for @viewPreviewBackdrop.
+  ///
+  /// In zh, this message translates to:
+  /// **'换背景'**
+  String get viewPreviewBackdrop;
+
+  /// No description provided for @viewAudioUnsupported.
+  ///
+  /// In zh, this message translates to:
+  /// **'这台设备没法在 App 里播放这段音频'**
+  String get viewAudioUnsupported;
+
+  /// No description provided for @viewZipSummary.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 个文件 · 解压后 {size}'**
+  String viewZipSummary(int count, String size);
+
+  /// No description provided for @viewZipFilter.
+  ///
+  /// In zh, this message translates to:
+  /// **'筛选文件'**
+  String get viewZipFilter;
+
+  /// No description provided for @viewZipNoMatch.
+  ///
+  /// In zh, this message translates to:
+  /// **'没有匹配的文件'**
+  String get viewZipNoMatch;
+
+  /// No description provided for @viewZipEmpty.
+  ///
+  /// In zh, this message translates to:
+  /// **'压缩包是空的'**
+  String get viewZipEmpty;
+
+  /// No description provided for @viewZipUnreadable.
+  ///
+  /// In zh, this message translates to:
+  /// **'读不出压缩包里的目录'**
+  String get viewZipUnreadable;
+
+  /// No description provided for @viewZipEncrypted.
+  ///
+  /// In zh, this message translates to:
+  /// **'已加密'**
+  String get viewZipEncrypted;
+
+  /// No description provided for @viewAudioBack.
+  ///
+  /// In zh, this message translates to:
+  /// **'后退 15 秒'**
+  String get viewAudioBack;
+
+  /// No description provided for @viewAudioForward.
+  ///
+  /// In zh, this message translates to:
+  /// **'前进 15 秒'**
+  String get viewAudioForward;
+
+  /// No description provided for @viewPlaybackSpeed.
+  ///
+  /// In zh, this message translates to:
+  /// **'播放速度'**
+  String get viewPlaybackSpeed;
+
   /// No description provided for @voiceSettingsTitle.
   ///
   /// In zh, this message translates to:
@@ -52283,6 +52902,30 @@ abstract class L10n {
   /// **'减少动效时只显示第一帧'**
   String get wallpaperPlayHint;
 
+  /// No description provided for @wallpaperPlayVideo.
+  ///
+  /// In zh, this message translates to:
+  /// **'播放视频'**
+  String get wallpaperPlayVideo;
+
+  /// No description provided for @wallpaperPlayVideoHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'减少动效或轻量模式时只显示第一帧'**
+  String get wallpaperPlayVideoHint;
+
+  /// No description provided for @wallpaperVolume.
+  ///
+  /// In zh, this message translates to:
+  /// **'视频声音'**
+  String get wallpaperVolume;
+
+  /// No description provided for @wallpaperReplaceMedia.
+  ///
+  /// In zh, this message translates to:
+  /// **'更换图片或视频'**
+  String get wallpaperReplaceMedia;
+
   /// No description provided for @wallpaperReplace.
   ///
   /// In zh, this message translates to:
@@ -52301,6 +52944,12 @@ abstract class L10n {
   /// **'用于首页、对话和抽屉。提亮在浅色模式、压暗在深色模式下各自生效。PNG、JPEG、WebP、GIF，15 MB 以内'**
   String get wallpaperFooter;
 
+  /// No description provided for @wallpaperFooterMedia.
+  ///
+  /// In zh, this message translates to:
+  /// **'用于首页、对话和抽屉。提亮在浅色模式、压暗在深色模式下各自生效。图片（PNG、JPEG、WebP、GIF）15 MB 以内，MP4 视频 30 MB 以内，循环播放，声音默认关闭'**
+  String get wallpaperFooterMedia;
+
   /// No description provided for @wallpaperChanged.
   ///
   /// In zh, this message translates to:
@@ -52313,11 +52962,23 @@ abstract class L10n {
   /// **'图片超过 15 MB'**
   String get wallpaperTooLarge;
 
+  /// No description provided for @wallpaperOverLimit.
+  ///
+  /// In zh, this message translates to:
+  /// **'文件超过 30 MB'**
+  String get wallpaperOverLimit;
+
   /// No description provided for @wallpaperUnsupported.
   ///
   /// In zh, this message translates to:
-  /// **'支持 PNG、JPEG 和 WebP'**
+  /// **'支持 PNG、JPEG、WebP 和 GIF'**
   String get wallpaperUnsupported;
+
+  /// No description provided for @wallpaperUnsupportedMedia.
+  ///
+  /// In zh, this message translates to:
+  /// **'支持 PNG、JPEG、WebP、GIF 和 MP4'**
+  String get wallpaperUnsupportedMedia;
 
   /// No description provided for @wallpaperUnreadable.
   ///
@@ -52388,7 +53049,7 @@ abstract class L10n {
   /// No description provided for @searchKwWallpaper.
   ///
   /// In zh, this message translates to:
-  /// **'背景,背景图,聊天背景,自定义背景,换背景,模糊,壁纸图片,动图,动态壁纸,GIF'**
+  /// **'背景,背景图,聊天背景,自定义背景,换背景,模糊,壁纸图片,动图,动态壁纸,GIF,视频壁纸,MP4,壁纸声音'**
   String get searchKwWallpaper;
 
   /// No description provided for @webTitle.
@@ -54681,8 +55342,7 @@ class _L10nDelegate extends LocalizationsDelegate<L10n> {
   }
 
   @override
-  bool isSupported(Locale locale) =>
-      <String>['en', 'zh'].contains(locale.languageCode);
+  bool isSupported(Locale locale) => <String>['en', 'zh'].contains(locale.languageCode);
 
   @override
   bool shouldReload(_L10nDelegate old) => false;

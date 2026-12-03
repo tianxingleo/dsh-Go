@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
 import '../../runtime/local_footprint.dart';
 import '../../runtime/runtime_bridge.dart';
@@ -40,6 +41,7 @@ import 'dnd_mode_page.dart';
 import 'ios_pet_pip_section.dart';
 import 'ios_phone_link_section.dart';
 import 'phone_disclosure_sheet.dart';
+import 'phone_operator_model_picker.dart';
 import 'phone_background_guide.dart';
 import 'phone_unlock_page.dart';
 import 'phone_self_check_panel.dart';
@@ -95,6 +97,7 @@ class _PhoneControlScreenState extends ConsumerState<PhoneControlScreen> {
   bool _a11yAttemptFailed = false;
   bool _testing = false;
   bool _ocrSaving = false;
+  bool _dismissSaving = false;
   bool _interruptionBusy = false;
   bool _backgroundGuideShown = false;
   int _resumeRead = 0;
@@ -140,6 +143,25 @@ class _PhoneControlScreenState extends ConsumerState<PhoneControlScreen> {
     if (!mounted) return;
     setState(() => _ocrSaving = false);
     _toast(ok ? context.l10n.commonSaved : context.l10n.phoneActionFailedLater);
+  }
+
+  Future<void> _setAutoDismiss(bool enabled) async {
+    if (_dismissSaving) return;
+    setState(() => _dismissSaving = true);
+    final ok = await ref.read(phoneProvider.notifier).setAutoDismissEnabled(enabled);
+    if (!mounted) return;
+    setState(() => _dismissSaving = false);
+    if (!ok) _toast(context.l10n.phoneActionFailedLater);
+  }
+
+  Future<void> _retryAutoDismiss() async {
+    if (_dismissSaving) return;
+    setState(() => _dismissSaving = true);
+    try {
+      await _phone.refreshPolicies();
+    } finally {
+      if (mounted) setState(() => _dismissSaving = false);
+    }
   }
 
   void _toast(String text) {
@@ -319,6 +341,7 @@ class _PhoneControlScreenState extends ConsumerState<PhoneControlScreen> {
     if (ref.watch(operatingSystemProvider) == 'ios') return _buildIOS();
     final l10n = context.l10n;
     final state = ref.watch(phoneProvider);
+    final dismiss = state.policies?.autoDismissEnabled;
     final blocker = ref.watch(phoneBlockerProvider);
     final runtime = ref.watch(localRuntimeProvider.select((s) => s.status));
     final status = state.status;
@@ -365,7 +388,7 @@ class _PhoneControlScreenState extends ConsumerState<PhoneControlScreen> {
                   dimension: 22,
                   child: CircularProgressIndicator(strokeWidth: 2, strokeCap: StrokeCap.round),
                 )
-              : Switch(value: status.enabled, onChanged: toggle),
+              : Switch(value: status.enabled, onChanged: feelToggle(toggle)),
         ),
         if (state.policies?.unlocks.isNotEmpty ?? false)
           Padding(
@@ -385,6 +408,8 @@ class _PhoneControlScreenState extends ConsumerState<PhoneControlScreen> {
                 title: l10n.phoneInterruptionTitle,
                 subtitle: status.taskInterruption.state == 'loading'
                     ? l10n.phoneInterruptionLoading
+                    : status.taskInterruption.state == 'corrupt'
+                    ? l10n.phoneInterruptionCorrupt
                     : status.taskInterruption.state == 'error'
                     ? l10n.phoneInterruptionStorageError
                     : l10n.phoneInterruptionHint(status.taskInterruption.count),
@@ -392,7 +417,9 @@ class _PhoneControlScreenState extends ConsumerState<PhoneControlScreen> {
                     ? null
                     : FixButton(
                         key: const ValueKey('phone-task-interruption-action'),
-                        label: status.taskInterruption.canAcknowledge
+                        label: status.taskInterruption.state == 'corrupt'
+                            ? l10n.phoneInterruptionRebuild
+                            : status.taskInterruption.canAcknowledge
                             ? l10n.phoneInterruptionAcknowledge
                             : l10n.phoneInterruptionRetry,
                         onPressed: !ready || _interruptionBusy
@@ -542,12 +569,34 @@ class _PhoneControlScreenState extends ConsumerState<PhoneControlScreen> {
               ],
               ListPageCard(
                 children: [
+                  if (ref.watch(operatingSystemProvider) == 'android') const PhoneOperatorModelPicker(),
                   ListPageRow(
                     key: const ValueKey('phone-self-check-entry'),
                     icon: AppIcons.readScreen,
                     title: l10n.phoneSelfCheckTitle,
                     onTap: () => _push(const PhoneSelfCheckPage()),
                   ),
+                  if (dismiss != null || ref.watch(operatingSystemProvider) == 'android')
+                    MergeSemantics(
+                      child: ListPageRow(
+                        icon: AppIcons.close,
+                        title: l10n.phoneAutoDismissTitle,
+                        subtitle: dismiss == null ? l10n.phoneCheckUnknown : l10n.phoneAutoDismissSummary,
+                        subtitleMaxLines: 3,
+                        trailing: dismiss == null
+                            ? FixButton(
+                                key: const ValueKey('phone-auto-dismiss-retry'),
+                                label: l10n.commonRetry,
+                                onPressed: _dismissSaving ? null : () => unawaited(_retryAutoDismiss()),
+                              )
+                            : Switch(
+                                key: const ValueKey('phone-auto-dismiss-switch'),
+                                value: dismiss,
+                                onChanged: feelToggle(_dismissSaving ? null : (value) => unawaited(_setAutoDismiss(value))),
+                              ),
+                        chevron: false,
+                      ),
+                    ),
                 ],
               ),
               gap,
@@ -603,7 +652,10 @@ class _PhoneControlScreenState extends ConsumerState<PhoneControlScreen> {
         subtitle: l10n.phoneIosReturnHint,
         subtitleMaxLines: 3,
         onTap: () => unawaited(_setReturn(!returnAfterDone)),
-        trailing: Switch.adaptive(value: returnAfterDone, onChanged: (value) => unawaited(_setReturn(value))),
+        trailing: Switch.adaptive(
+          value: returnAfterDone,
+          onChanged: feelToggle((value) => unawaited(_setReturn(value))),
+        ),
       ),
     );
 
@@ -624,7 +676,7 @@ class _PhoneControlScreenState extends ConsumerState<PhoneControlScreen> {
           ),
           trailing: Switch.adaptive(
             value: status.enabled,
-            onChanged: state.loaded ? (value) => unawaited(setEnabled(value)) : null,
+            onChanged: feelToggle(state.loaded ? (value) => unawaited(setEnabled(value)) : null),
           ),
         ),
         const SizedBox(height: 24),
@@ -791,7 +843,10 @@ class _PhoneControlScreenState extends ConsumerState<PhoneControlScreen> {
             spot: Spots.phoneAutoCollapse,
             subtitle: context.l10n.phoneAutoCollapseHint,
             onTap: () => unawaited(_setAutoCollapse(!overlay.autoCollapse)),
-            trailing: Switch.adaptive(value: overlay.autoCollapse, onChanged: (v) => unawaited(_setAutoCollapse(v))),
+            trailing: Switch.adaptive(
+              value: overlay.autoCollapse,
+              onChanged: feelToggle((v) => unawaited(_setAutoCollapse(v))),
+            ),
           ),
         ),
         MergeSemantics(
@@ -800,7 +855,10 @@ class _PhoneControlScreenState extends ConsumerState<PhoneControlScreen> {
             spot: Spots.phoneEdgeGlow,
             subtitle: context.l10n.phoneEdgeGlowHint,
             onTap: () => unawaited(_setEdgeGlow(!overlay.edgeGlow)),
-            trailing: Switch.adaptive(value: overlay.edgeGlow, onChanged: (v) => unawaited(_setEdgeGlow(v))),
+            trailing: Switch.adaptive(
+              value: overlay.edgeGlow,
+              onChanged: feelToggle((v) => unawaited(_setEdgeGlow(v))),
+            ),
           ),
         ),
         MergeSemantics(
@@ -816,7 +874,7 @@ class _PhoneControlScreenState extends ConsumerState<PhoneControlScreen> {
             onTap: island.vendor ? () => unawaited(_setSystemIsland(!overlay.systemIsland)) : null,
             trailing: Switch.adaptive(
               value: islandOn,
-              onChanged: island.vendor ? (v) => unawaited(_setSystemIsland(v)) : null,
+              onChanged: feelToggle(island.vendor ? (v) => unawaited(_setSystemIsland(v)) : null),
             ),
           ),
         ),
@@ -826,7 +884,7 @@ class _PhoneControlScreenState extends ConsumerState<PhoneControlScreen> {
             spot: Spots.phoneReturn,
             subtitle: context.l10n.phoneReturnAfterDoneHint,
             onTap: () => unawaited(_setReturn(!returnAfterDone)),
-            trailing: Switch.adaptive(value: returnAfterDone, onChanged: (v) => unawaited(_setReturn(v))),
+            trailing: Switch.adaptive(value: returnAfterDone, onChanged: feelToggle((v) => unawaited(_setReturn(v)))),
           ),
         ),
       ],
@@ -846,7 +904,7 @@ class _PhoneControlScreenState extends ConsumerState<PhoneControlScreen> {
               : Switch(
                   key: const ValueKey('phone-local-ocr-switch'),
                   value: enabled,
-                  onChanged: _ocrSaving ? null : (value) => unawaited(_setLocalOcr(value)),
+                  onChanged: feelToggle(_ocrSaving ? null : (value) => unawaited(_setLocalOcr(value))),
                 ),
           chevron: false,
         ),

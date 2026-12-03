@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · English
 
-A community fork of [DSH Go v1.5.0](https://github.com/ccch1mneyyy/dsh-Go/releases/tag/v1.5.0) for native HarmonyOS, focused on tablet landscape layouts and local Linux networking, storage, and offline use.
+A community fork of [DSH Go](https://github.com/ccch1mneyyy/dsh-Go) for native HarmonyOS, focused on tablet landscape layouts and local Linux networking, storage, and offline use.
 
 [Releases and patches](https://github.com/tianxingleo/dsh-go-for-harmonyos/releases/latest) · [HarmonyOS build instructions](app/ohos/README.md) · [Upstream HarmonyOS guide](docs/guide/harmony/README.md)
 
