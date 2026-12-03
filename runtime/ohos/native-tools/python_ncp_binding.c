@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#include "host-syscall-probe.h"
 #include "python_ncp.h"
 #include <stdbool.h>
 #include <AbilityKit/native_child_process.h>
@@ -27,7 +28,7 @@ static int OpenProcess(pid_t process)
 static napi_value Supported(napi_env env, napi_callback_info info)
 {
     (void)info;
-    int process = OpenProcess(getpid());
+    int process = DshHostCanProbeNativeTools() ? OpenProcess(getpid()) : -1;
     bool supported = process >= 0 && OH_Ability_IsNativeChildProcessSupported()
         && syscall(SYS_landlock_create_ruleset, NULL, 0, 1) >= 3;
     if (process >= 0) close(process);

@@ -18,6 +18,7 @@ WORKER = r'''
 #include <AbilityKit/native_child_process.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <signal.h>
 #include <sched.h>
 #include <stdio.h>
@@ -45,6 +46,8 @@ Ability_NativeChildProcess_ErrCode OH_Ability_StartNativeChildProcessWithConfigs
     const char *entry, NativeChildProcess_Args args, Ability_ChildProcessConfigs *c, int32_t *pid)
 { (void)entry; (void)args; (void)c; (void)pid; return NCP_ERR_NOT_SUPPORTED; }
 
+static void *RunThread(void *marker) { return marker; }
+
 int DshRunPythonJob(const DshPythonJob *job)
 {
     bool tree = !strncmp(job->argv[0], "tree-", 5);
@@ -65,7 +68,12 @@ int DshRunPythonJob(const DshPythonJob *job)
     if (!tree && (fork() != -1 || errno != EPERM)) return 107;
     if (socket(AF_INET, SOCK_STREAM, 0) != -1 || errno != EPERM) return 108;
     if (kill(getppid(), 0) != -1 || errno != EPERM) return 109;
+    if (setresuid(getuid(), geteuid(), getuid()) != -1 || errno != EPERM) return 120;
     if (shmget(IPC_PRIVATE, 4096, IPC_CREAT | 0600) != -1 || errno != EPERM) return 113;
+    pthread_t thread;
+    void *thread_result;
+    if (pthread_create(&thread, NULL, RunThread, &byte) || pthread_join(thread, &thread_result)
+        || thread_result != &byte) return 119;
     file = openat(job->scratch_fd, "job-scratch.bin", O_WRONLY | O_CREAT | O_EXCL, 0600);
     if (file < 0) return 112;
     close(job->scratch_fd);
@@ -118,6 +126,40 @@ int main(int argc, char *argv[])
 }
 '''
 
+IEC_WORKER = r'''
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+int DshRunIecCommand(const char *const catalog[], size_t count, int argc, char *const argv[], int ready)
+{
+    if (count < 2 || argc != 3 || strcmp(catalog[0], argv[0]) || getenv("DSH_AMBIENT_FIXTURE")) return 101;
+    int input = open("input.bin", O_RDONLY);
+    char byte;
+    if (input < 0 || read(input, &byte, 1) != 1 || byte != 'D') return 102;
+    close(input);
+    if (open(argv[2], O_RDONLY) != -1 || errno != EACCES ||
+        open(catalog[0], O_WRONLY) != -1 || errno != EACCES ||
+        socket(AF_INET, SOCK_STREAM, 0) != -1 || errno != EPERM) return 103;
+    if (write(ready, "R", 1) != 1 || close(ready)) return 104;
+    pid_t descendant = fork();
+    if (descendant < 0) return 105;
+    if (descendant == 0 || !strcmp(argv[1], "blocked")) {
+        for (;;) pause();
+    }
+    char payload[4];
+    if (read(0, payload, sizeof(payload)) != sizeof(payload) || write(1, payload, sizeof(payload)) != sizeof(payload)
+        || write(2, "separate\n", 9) != 9) return 106;
+    return 17;
+}
+'''
+
 
 def read_frame(channel):
     frame = b''
@@ -129,7 +171,8 @@ def read_frame(channel):
     return struct.unpack('<ii', frame)
 
 
-def run_case(test, program, data, mode, *, cancel=False, malformed=False, same_uid=False, outputs=False, tree=False):
+def run_case(test, program, data, mode, *, cancel=False, malformed=False, same_uid=False, outputs=False, tree=False,
+             shell=False):
     with tempfile.TemporaryDirectory(prefix='dsh-python-supervisor-') as temporary:
         root = Path(temporary)
         pool = root / 'scratch'
@@ -142,6 +185,9 @@ def run_case(test, program, data, mode, *, cancel=False, malformed=False, same_u
             name = 'tree-cancel' if cancel else 'tree-exit'
         fields = ['dsh-python-job-2', str(data), str(pool), '', mode, '1', str(data),
                   '2', name, str(secret), '1', 'EXPLICIT_FIXTURE=accepted']
+        if shell:
+            fields[0] = 'dsh-iec-job-1'
+            fields[7:9] = ['3', 'sh', name]
         config.write_bytes(('\0'.join(fields) + '\0').encode() if not malformed else b'invalid')
         work = root / 'snapshot'
         work.write_bytes(b'DSHWS1\n' + struct.pack('>BHI', 2, 9, 1) + b'input.binD' + bytes(7))
@@ -157,7 +203,7 @@ def run_case(test, program, data, mode, *, cancel=False, malformed=False, same_u
                 command.append(str(sender.fileno()))
                 channels += (sender.fileno(),)
             with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                  pass_fds=channels) as process:
+                                  pass_fds=channels, env={**os.environ, 'LD_LIBRARY_PATH': str(data)}) as process:
                 child.close()
                 sender.close()
                 try:
@@ -221,12 +267,22 @@ def main():
                         '-I', SOURCE, '-I', sdk_header.parent,
                         '-idirafter', args.sdk_native.resolve() / 'sysroot/usr/include', source_file,
                         SOURCE / 'python_job_policy.c', SOURCE / 'python_ncp.c',
-                        SOURCE / 'workspace_snapshot.c', '-ldl', '-o', executable], check=True)
+                        SOURCE / 'workspace_snapshot.c', '-ldl', '-pthread', '-o', executable], check=True)
+        mock = working / 'iec.c'
+        mock.write_text(IEC_WORKER)
+        subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-fPIC', '-shared', mock,
+                        '-o', working / 'libdsh_iec_job.so'], check=True)
+        subprocess.run([args.sdk_native.resolve() / 'llvm/bin/clang', '--target=' + target,
+                        '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-fPIC', '-shared',
+                        '-I', sdk_header.parent, '-idirafter', args.sdk_native.resolve() / 'sysroot/usr/include',
+                        SOURCE / 'iec-child.c', SOURCE / 'python_job_policy.c', SOURCE / 'workspace_snapshot.c',
+                        '-ldl', '-o', working / 'libdsh_iec_child.so'], check=True)
         suite = unittest.TestSuite()
         for mode, flags in [('read-only', {}), ('workspace-write', {}), ('workspace-write', {'outputs': True}),
                             ('workspace-write', {'cancel': True}),
                             ('read-only', {'tree': True}), ('read-only', {'tree': True, 'cancel': True}),
-                            ('read-only', {'malformed': True}), ('read-only', {'same_uid': True})]:
+                            ('read-only', {'malformed': True}), ('read-only', {'same_uid': True}),
+                            ('read-only', {'shell': True}), ('workspace-write', {'shell': True, 'cancel': True})]:
             suite.addTest(unittest.FunctionTestCase(
                 lambda mode=mode, flags=flags: run_case(unittest.TestCase(), executable, working, mode, **flags),
                 description=str((mode, flags))))

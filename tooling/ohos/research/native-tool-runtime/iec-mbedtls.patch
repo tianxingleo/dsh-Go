@@ -1,0 +1,159 @@
+diff --git a/scripts/optional/build_curl.sh b/scripts/optional/build_curl.sh
+index 28cbc0d..2348f38 100755
+--- a/scripts/optional/build_curl.sh
++++ b/scripts/optional/build_curl.sh
+@@ -1,7 +1,7 @@
+ #!/bin/bash
+ # build_curl.sh — static libcurl for the IEC git build.
+ #
+-# Requires zlib and OpenSSL in the IEC dependency prefix. Installs libcurl.a
++# Requires zlib and Mbed TLS in the IEC dependency prefix. Installs libcurl.a
+ # and a curl-config stub under IEC_CURL_DIR; the source tarball lives in
+ # IEC_THIRDPARTY and is ignored by git.
+ set -euo pipefail
+@@ -19,13 +19,14 @@ TAR="$IEC_THIRDPARTY/curl-$VER.tar.gz"
+ SRC="$IEC_THIRDPARTY/curl-$VER"
+ BLD="$IEC_ROOT/build/curl-build"
+ PREFIX="$IEC_CURL_DIR"
++MBEDTLS="$IEC_ROOT/build/mbedtls"
+ 
+ if [ -f "$PREFIX/lib/libcurl.a" ]; then
+ 	iec_log "curl already built: $PREFIX"
+ 	exit 0
+ fi
+ [ -f "$IEC_DEPS_LIB/libz.a" ] || iec_err "zlib is missing (run build_zlib.sh first)"
+-[ -f "$IEC_OPENSSL_DIR/lib/libssl.a" ] || iec_err "openssl is missing (run build_openssl.sh first)"
++[ -f "$MBEDTLS/lib/libmbedtls.a" ] || iec_err "Mbed TLS is missing"
+ 
+ if [ ! -f "$SRC/configure" ]; then
+ 	if [ ! -s "$TAR" ]; then
+@@ -43,13 +44,13 @@ NO_FORTIFY="-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0"
+ rm -rf "$BLD"
+ mkdir -p "$BLD"
+ 
+-iec_log "configure curl (static, openssl + zlib)"
++iec_log "configure curl (static, Mbed TLS + zlib)"
+ ( cd "$BLD" && \
+   "$SRC/configure" \
+ 	--host=aarch64-unknown-linux-musl --build=x86_64-pc-linux-gnu \
+ 	--prefix="$PREFIX" --libdir="$PREFIX/lib" \
+ 	--disable-shared --enable-static \
+-	--with-openssl="$IEC_OPENSSL_DIR" \
++	--without-openssl --with-mbedtls="$MBEDTLS" \
+ 	--with-zlib="$IEC_DEPS_DIR/usr" \
+ 	--without-libpsl --without-libidn2 --without-brotli --without-zstd \
+ 	--without-nghttp2 --without-nghttp3 --without-ngtcp2 --without-quiche \
+@@ -90,9 +91,9 @@ case "\$1" in
+   --vernum) printf '%02d%02d%02d\n' "$major" "$minor" "${patch%%[!0-9]*}" ;;
+   --version) echo "$VER" ;;
+   --cflags) echo "-I$PREFIX/include" ;;
+-  --libs)   echo "-L$PREFIX/lib -lcurl -lssl -lcrypto -lz" ;;
+-  --static-libs) echo "-L$PREFIX/lib -lcurl -lssl -lcrypto -lz" ;;
+-  --ssl-backends) echo "OpenSSL" ;;
++  --libs)   echo "-L$PREFIX/lib -lcurl -L$MBEDTLS/lib -lmbedtls -lmbedx509 -lmbedcrypto -lz" ;;
++  --static-libs) echo "-L$PREFIX/lib -lcurl -L$MBEDTLS/lib -lmbedtls -lmbedx509 -lmbedcrypto -lz" ;;
++  --ssl-backends) echo "mbedTLS" ;;
+   --protocols) echo "http https" ;;
+   *) ;;
+ esac
+diff --git a/scripts/optional/build_curlcmd.sh b/scripts/optional/build_curlcmd.sh
+index 90d344b..5e621f9 100755
+--- a/scripts/optional/build_curlcmd.sh
++++ b/scripts/optional/build_curlcmd.sh
+@@ -4,7 +4,7 @@
+ # 复用 build_curl.sh 的 curl 构建树：libcurl.a 已经是 -fPIC 的静态库，命令行本身的
+ # 目标文件也在同一次 make 里生成。这里只做两件事：
+ #   1) 把 curl 的 main 改名成 iec_curl_main（llvm-objcopy --redefine-sym）；
+-#   2) 把工具对象 + libcurl.a + openssl/zlib 静态库 + IEC 的 fs/tty/exec shim
++#   2) 把工具对象 + libcurl.a + Mbed TLS/zlib 静态库 + IEC 的 fs/tty/exec shim
+ #      链成一个 .so。
+ #
+ # 为什么不用 -Dmain=iec_curl_main 重新 configure：curl 的 configure 会拿 CPPFLAGS/CFLAGS
+@@ -29,6 +29,7 @@ source "$IEC_ROOT/scripts/lib/common.sh"
+ BLD="$IEC_ROOT/build/curl-build"
+ SRC="$BLD/src"
+ OUT_DIR="$IEC_ROOT/platform/ohos/har/libs/arm64-v8a"
++MBEDTLS="$IEC_ROOT/build/mbedtls"
+ SHIM_B="$IEC_ROOT/build/extra-cmds"
+ WORK="$IEC_ROOT/build/curlcmd"
+ CC_TARGET="$CLANG --target=$TARGET --sysroot=$SYSROOT -fuse-ld=lld"
+@@ -69,7 +70,7 @@ $CC_TARGET -shared -o "$OUT_DIR/libcurlcmd.so" "$WORK/curl_main.o" "${OBJS[@]}"
+ 	"$SHIM_B"/iec_tty_shim.o "$SHIM_B"/iec_fs_shim.o "$SHIM_B"/iec_exec_shim.o \
+ 	"$SHIM_B"/iec_rpc.o "$SHIM_B"/iec_sock_client.o "$SHIM_B"/exit_wrap.o \
+ 	"$IEC_ROOT/build/curl/lib/libcurl.a" \
+-	"$IEC_OPENSSL_DIR/lib/libssl.a" "$IEC_OPENSSL_DIR/lib/libcrypto.a" \
++	"$MBEDTLS/lib/libmbedtls.a" "$MBEDTLS/lib/libmbedx509.a" "$MBEDTLS/lib/libmbedcrypto.a" \
+ 	"$IEC_DEPS_LIB/libz.a" \
+ 	-Wl,-soname,libcurlcmd.so -Wl,-Bsymbolic-functions "${WF[@]}" -lpthread -ldl -lm
+ 
+diff --git a/scripts/optional/build_git.sh b/scripts/optional/build_git.sh
+index 7baf2ef..c473ad0 100755
+--- a/scripts/optional/build_git.sh
++++ b/scripts/optional/build_git.sh
+@@ -52,7 +52,7 @@ OBJCOPY="${OBJCOPY:-$CLANG_DIR/llvm-objcopy}"
+ 
+ DEPS_LIB="${IEC_DEPS_LIB:-$IEC_DEPS_DIR/usr/lib/aarch64-linux-ohos}"
+ DEPS_INC="${IEC_DEPS_INC:-$IEC_DEPS_DIR/usr/include}"
+-OPENSSL="${OPENSSL:-$IEC_OPENSSL_DIR}"
++MBEDTLS="$IEC_ROOT/build/mbedtls"
+ CURL_PREFIX="${CURL_PREFIX:-$IEC_CURL_DIR}"
+ 
+ CC_TARGET="$CLANG --target=$TARGET --sysroot=$SYSROOT"
+@@ -65,13 +65,12 @@ err() { echo "ERROR: $*" >&2; exit 1; }
+ 
+ [ -f "$DEPS_LIB/libz.a" ] || "$IEC_ROOT/scripts/optional/build_zlib.sh"
+ [ -f "$DEPS_LIB/libpcre2-8.a" ] || "$IEC_ROOT/scripts/optional/build_pcre2.sh"
+-[ -f "$OPENSSL/lib/libssl.a" ] || "$IEC_ROOT/scripts/optional/build_openssl.sh"
+ [ -f "$CURL_PREFIX/lib/libcurl.a" ] || "$IEC_ROOT/scripts/optional/build_curl.sh"
+ 
+ for f in \
+ 	"$DEPS_LIB/libz.a" \
+ 	"$DEPS_LIB/libpcre2-8.a" \
+-	"$OPENSSL/lib/libssl.a" \
++	"$MBEDTLS/lib/libmbedtls.a" \
+ 	"$CURL_PREFIX/lib/libcurl.a"; do
+ 	[ -f "$f" ] || err "missing $f after building the git dependencies"
+ done
+@@ -98,17 +97,17 @@ make -C "$GIT_SRC" -j"$JOBS" \
+ 	CC="$CC_TARGET -fuse-ld=lld" \
+ 	AR="$AR" RANLIB="$RANLIB" \
+ 	CFLAGS="-O2 -fPIC -I$GIT_SRC -I$DEPS_INC $NO_FORTIFY" \
+-	LDFLAGS="-fuse-ld=lld $TRIPLE_FLAGS -L$DEPS_LIB -L$OPENSSL/lib -L$CURL_PREFIX/lib $LD_MUSL" \
++	LDFLAGS="-fuse-ld=lld $TRIPLE_FLAGS -L$DEPS_LIB -L$MBEDTLS/lib -L$CURL_PREFIX/lib $LD_MUSL" \
+ 	LDFLAGS_APPEND="$BUILD/pthread_cancel_stub.o" \
+ 	NO_GETTEXT=YesPlease NO_ICONV=YesPlease NO_PERL=YesPlease NO_PYTHON=YesPlease \
+ 	NO_TCLTK=YesPlease NO_EXPAT=YesPlease NO_INSTALL_HARDLINKS=YesPlease \
+ 	SKIP_DASHED_BUILT_INS=YesPlease NO_REGEX=NeedsStartEnd NO_RUST=YesPlease \
+ 	USE_LIBPCRE2=YesPlease \
+ 	ZLIB_PATH="$IEC_DEPS_DIR/usr" \
+-	OPENSSLDIR="$OPENSSL" \
++	NO_OPENSSL=YesPlease \
+ 	CURLDIR="$CURL_PREFIX" \
+ 	CURL_CFLAGS="-I$CURL_PREFIX/include" \
+-	CURL_LDFLAGS="-L$CURL_PREFIX/lib -lcurl -lssl -lcrypto -lz" \
++	CURL_LDFLAGS="-L$CURL_PREFIX/lib -lcurl -lmbedtls -lmbedx509 -lmbedcrypto -lz" \
+ 	CURL_CONFIG="$CURL_PREFIX/bin/curl-config" \
+ 	git git-remote-http > "$BUILD/git-make.log" 2>&1 \
+ 	|| { tail -50 "$BUILD/git-make.log" >&2; err "git build failed (see $BUILD/git-make.log)"; }
+@@ -167,8 +166,8 @@ $CC_TARGET -fuse-ld=lld -shared -o "$OUT" \
+ 	"$GIT_SRC/libgit.a" "$BUILD/pthread_cancel_stub.o" "$BUILD/exit_wrap.o" \
+ 	"$BUILD/iec_tty_shim.o" "$BUILD/iec_fs_shim.o" \
+ 	"$BUILD/iec_exec_shim.o" "$BUILD/iec_rpc.o" "$BUILD/iec_sock_client.o" \
+-	-L"$DEPS_LIB" -L"$OPENSSL/lib" -L"$CURL_PREFIX/lib" \
+-	-lcurl -lssl -lcrypto -lz -lpcre2-8 -lpthread -ldl -lm \
++	-L"$DEPS_LIB" -L"$MBEDTLS/lib" -L"$CURL_PREFIX/lib" \
++	-lcurl -lmbedtls -lmbedx509 -lmbedcrypto -lz -lpcre2-8 -lpthread -ldl -lm \
+ 	-Wl,-soname,libgit.so "${WRAP_FLAGS[@]}" \
+ 	-Wl,-Bsymbolic-functions
+ 
+@@ -192,8 +191,8 @@ $CC_TARGET -fuse-ld=lld -shared -o "$OUT_HELPER" \
+ 	"$GIT_SRC/libgit.a" "$BUILD/pthread_cancel_stub.o" "$BUILD/exit_wrap.o" \
+ 	"$BUILD/iec_tty_shim.o" "$BUILD/iec_fs_shim.o" \
+ 	"$BUILD/iec_exec_shim.o" "$BUILD/iec_rpc.o" "$BUILD/iec_sock_client.o" \
+-	-L"$DEPS_LIB" -L"$OPENSSL/lib" -L"$CURL_PREFIX/lib" \
+-	-lcurl -lssl -lcrypto -lz -lpcre2-8 -lpthread -ldl -lm \
++	-L"$DEPS_LIB" -L"$MBEDTLS/lib" -L"$CURL_PREFIX/lib" \
++	-lcurl -lmbedtls -lmbedx509 -lmbedcrypto -lz -lpcre2-8 -lpthread -ldl -lm \
+ 	-Wl,-soname,libgit-remote-http.so "${WRAP_FLAGS[@]}" \
+ 	-Wl,-Bsymbolic-functions
+ 

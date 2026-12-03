@@ -3,6 +3,7 @@
 #include "workspace_snapshot.h"
 #include <Python.h>
 #include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -69,6 +70,25 @@ static int InstallNativeExtensions(const char *python_home)
     return 0;
 }
 
+static int MountUserPackages(const char *python_home)
+{
+    char path[PATH_MAX];
+    int length = snprintf(path, sizeof(path), "%s/.dsh-packages", python_home);
+    if (length < 0 || (size_t)length >= sizeof(path)) {
+        PyErr_SetString(PyExc_ValueError, "invalid package asset path");
+        return -1;
+    }
+    if (access(path, F_OK) && errno == ENOENT) return 0;
+    PyObject *module = PyImport_ImportModule("install_pure");
+    PyObject *root = module ? PyObject_CallMethod(module, "Path", "s", path) : NULL;
+    PyObject *result = root ? PyObject_CallMethod(module, "mount_python_packages", "O", root) : NULL;
+    Py_XDECREF(root);
+    Py_XDECREF(module);
+    if (!result) return -1;
+    Py_DECREF(result);
+    return 0;
+}
+
 int DshRunPythonJob(const DshPythonJob *job)
 {
     int workspace = job->workspace_fd;
@@ -100,7 +120,8 @@ int DshRunPythonJob(const DshPythonJob *job)
         return 125;
     }
     if (!PyStatus_IsExit(status) && (InstallNativeExtensions(job->python_home)
-        || (job->https_fd > STDERR_FILENO && InstallRequestsChannel(job->https_fd)))) {
+        || (job->https_fd > STDERR_FILENO && InstallRequestsChannel(job->https_fd))
+        || MountUserPackages(job->python_home))) {
         fputs("ERR_OHOS_PYTHON_INIT: 无法载入 Python 原生模块或联网代理\n", stderr);
         PyErr_Print();
         (void)Py_FinalizeEx();

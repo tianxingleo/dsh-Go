@@ -48,6 +48,37 @@ int bsh_toybox_main(int argc, char **argv) {
 }
 '''
 
+TREE_TOOL = r'''
+#include <errno.h>
+#include <fcntl.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
+int DshRunIecCommand(const char *const catalog[], size_t size, int argc, char *const argv[], int ready) {
+    if (size < 2 || strcmp(catalog[0], argv[0]) || argc != 3 || ready != -1) return 10;
+    if (open(catalog[0], O_WRONLY) != -1 || errno != EACCES) return 11;
+    if (open(argv[2], O_RDONLY) != -1 || errno != EACCES) return 12;
+    char path[4096];
+    if (snprintf(path, sizeof(path), "%s/result", getenv("TMPDIR")) >= (int)sizeof(path)) return 18;
+    int temporary = open(path, O_WRONLY | O_CREAT | O_EXCL, 0600);
+    if (temporary < 0 || close(temporary)) return 19;
+    pid_t worker = fork();
+    if (worker < 0) return 13;
+    if (worker == 0) {
+        if (setsid() != -1 || errno != EPERM) _exit(14);
+        if (socket(AF_INET, SOCK_STREAM, 0) != -1 || errno != EPERM) _exit(15);
+        if (write(1, "R", 1) != 1) _exit(16);
+        for (;;) pause();
+    }
+    unsigned char input;
+    if (read(0, &input, 1) != 1) return 17;
+    return 7;
+}
+'''
+
 
 class Desc(ctypes.Structure):
     pass
@@ -60,7 +91,7 @@ class Params(ctypes.Structure):
     _fields_ = [('entry', ctypes.c_char_p), ('fds', ctypes.POINTER(Desc))]
 
 
-def exercise(entry, workspace, outside, action='check'):
+def exercise(entry, workspace, outside, action='check', tree=False):
     channels = [socket.socketpair() for _ in range(4)]
     scope = os.open(workspace, os.O_RDONLY | os.O_DIRECTORY)
     working = os.dup(scope)
@@ -69,7 +100,7 @@ def exercise(entry, workspace, outside, action='check'):
         try:
             for parent, _ in channels:
                 parent.close()
-            command = ('toybox', action, str(outside))
+            command = ('sh' if tree else 'toybox', action, str(outside))
             mode = b'w' if action == 'write' else b'r'
             arguments = b'0\n' + mode + b'\n' + b'\n'.join(part.encode().hex().encode() for part in command)
             keys = [b'stdin', b'stdout', b'stderr', b'control', b'scope', b'cwd']
@@ -94,13 +125,19 @@ def exercise(entry, workspace, outside, action='check'):
     try:
         control.sendall(b'S')
         assert struct.unpack('<ii', control.recv(8, socket.MSG_WAITALL)) == (1, 0)
+        if tree:
+            assert outgoing.recv(1, socket.MSG_WAITALL) == b'R'
         if action == 'wait':
             control.sendall(b'K')
+        elif tree:
+            incoming.sendall(b'E')
         else:
             incoming.sendall(b'\0\xff\x80\x0a')
             assert outgoing.recv(4, socket.MSG_WAITALL) == b'\0\xff\x80\x0a'
             assert errors.recv(3, socket.MSG_WAITALL) == b'end'
         assert struct.unpack('<ii', control.recv(8, socket.MSG_WAITALL)) == (2, -9 if action == 'wait' else 7)
+        if tree:
+            assert outgoing.recv(1) == b''
     finally:
         for parent, _ in channels:
             parent.close()
@@ -137,6 +174,8 @@ def main():
         library = libraries / 'libdsh_iec_child.so'
         subprocess.run(['cc', '-shared', '-fPIC', '-DDSH_IEC_HOST_TEST', '-Werror', '-Wall', '-Wextra',
                         '-I', directory, ROOT / 'runtime/ohos/native-tools/iec-child.c',
+                        ROOT / 'runtime/ohos/native-tools/python_job_policy.c',
+                        ROOT / 'runtime/ohos/native-tools/workspace_snapshot.c',
                         '-ldl', '-o', library], check=True)
         # ctypes on Linux searches LD_LIBRARY_PATH only at process start. A
         # same-name preload supplies the ordinary dlopen lookup in this fixture.
@@ -149,7 +188,19 @@ def main():
         assert (workspace / 'authorized').read_text().startswith('ok')
         exercise(entry, workspace, outside, action='wait')
         assert preload
-    print('IEC native worker passed binary streams, independent UID, workspace modes, denied socket/fork, and cancellation')
+        cache = directory / 'cache'
+        cache.mkdir(mode=0o700)
+        os.chown(cache, 65534, 65534)
+        os.environ['DSH_IEC_TEST_CACHE'] = str(cache)
+        tool.write_text(TREE_TOOL)
+        service = libraries / 'libdsh_iec_job.so'
+        subprocess.run(['cc', '-shared', '-fPIC', '-Wl,-soname,libdsh_iec_job.so', tool, '-o', service], check=True)
+        service_module = ctypes.CDLL(str(service), mode=ctypes.RTLD_GLOBAL)
+        exercise(entry, workspace, outside, tree=True)
+        exercise(entry, workspace, outside, action='wait', tree=True)
+        assert not list(cache.iterdir())
+        assert service_module
+    print('IEC native worker passed direct streams, independent UID, workspace modes, and isolated process group retirement')
 
 
 if __name__ == '__main__':

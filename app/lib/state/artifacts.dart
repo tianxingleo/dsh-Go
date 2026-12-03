@@ -577,10 +577,17 @@ class FilesChannel {
     ];
   }
 
-  /// Opens an Android file with the app that handles [mime] ([chooser]: let
+  /// Opens a file with the platform handler for [mime] ([chooser]: let
   /// the person pick one).
   Future<void> open(String hostPath, {required String name, required String mime, bool chooser = false}) =>
       channel.invokeMethod<void>('open', {'path': hostPath, 'name': name, 'mime': mime, 'chooser': chooser});
+
+  /// Whether HarmonyOS opened the system preview for this file.
+  Future<bool> preview(String hostPath, {required String name, required String mime}) async =>
+      await channel.invokeMethod<bool>('preview', {'path': hostPath, 'name': name, 'mime': mime}) ?? false;
+
+  /// The offline PDF/DOCX viewer resources embedded in the HarmonyOS HAP.
+  Future<Uint8List?> documentViewer() => channel.invokeMethod<Uint8List>('documentViewer');
 
   /// Copies an Android file into the public Downloads (`Download/DSH-Go`);
   /// returns where it landed (`Download/DSH-Go/report.pdf`). On HarmonyOS the

@@ -1,7 +1,8 @@
 import { basename } from 'node:path';
 import { VirtualSubprocessRuntime } from './runtime.mjs';
-import { pythonCommandName } from './python-backend.mjs';
+import { nativePackageCommandName, pythonCommandName } from './python-backend.mjs';
 import { forwardCommand } from './linux-backend.mjs';
+import { isLogicalWorkspacePath } from './files/process-authority.mjs';
 
 const error = (code, message) => Object.assign(new Error(message), { code });
 const isNode = command => ['node', '/bin/node', '/usr/bin/node', '/dsh-go/ohos/bin/node', process.execPath].includes(command);
@@ -18,7 +19,9 @@ export class CommandRouter {
   constructor(config, { linux, nativePython, iec, executionStrategy = () => 'auto' } = {}) {
     this.executionStrategy = executionStrategy;
     this.virtual = new VirtualSubprocessRuntime(config, { selectExternal: (argv, policy) => {
-      if (virtualCommands.has(basename(argv[0]))) return;
+      const name = basename(argv[0]);
+      if (virtualCommands.has(name) && !(name === 'git' && isLogicalWorkspacePath(policy?.workspaceRoot)
+          && this.iec?.supports(argv[0]) && accepts(this.iec, policy, argv))) return;
       return this.select(argv, policy);
     }, linux: policy => this.#forwarder(policy), nativePython: () => this.nativePython });
     this.pluginNode = new VirtualSubprocessRuntime({ ...config, temporaryRoot: this.virtual.temporaryRoot }, { concurrent: true });
@@ -38,18 +41,33 @@ export class CommandRouter {
   get roots() { return this.virtual.roots; }
   get prepared() { return this.virtual.prepared; }
   get live() { return new Set([this.virtual, this.pluginNode, this.nativePython, this.iec, this.linux].flatMap(backend => [...(backend?.live ?? [])])); }
+  #forwardedCapability(name, policy) {
+    if (policy.nativeNetworkApproval !== undefined) {
+      if (name === 'git' || name === 'iec-git') return [name, 'ls-remote'];
+      return [name];
+    }
+    return ['curl', 'ssh'].includes(name) ? [name, '--version'] : [name];
+  }
   #forwarder(policy) {
-    const linux = this.executionStrategy() === 'native-only' ? undefined : this.linux;
-    if (!policy || !this.iec) return linux;
+    const logical = isLogicalWorkspacePath(policy?.workspaceRoot);
+    const linux = logical || this.executionStrategy() === 'native-only' ? undefined : this.linux;
+    const native = this.iec?.commands.filter(name => (!virtualCommands.has(name) || logical && name === 'git') &&
+      (!logical || accepts(this.iec, policy, this.#forwardedCapability(name, policy)))) ?? [];
+    if (!policy || !native.length) return linux;
     const commands = [...new Set([
-      ...this.iec.commands.filter(name => !virtualCommands.has(name)),
+      ...native,
       ...(linux?.commands ?? []),
     ])];
     return {
       commands,
       forward: spec => forwardCommand(job => {
-        const backend = this.select(job.argv, policy);
-        if (!backend) throw error('ERR_OHOS_NO_SPAWN', '此命令没有可用的本机执行后端');
+        if (job.guestOnly && policy.nativeNetworkApproval !== undefined) {
+          throw error('ERR_OHOS_BACKEND_CONFINEMENT', '原生联网审批不能用于 Linux 命令');
+        }
+        const backend = job.guestOnly ? linux : this.select(job.argv, policy);
+        if (!backend || (logical && backend === this.linux)) {
+          throw error('ERR_OHOS_BACKEND_CONFINEMENT', '此命令无法使用本次会话授权');
+        }
         return backend.spawn({ ...job, policy, argv: backend.prepare(job.argv, policy, job.signal) });
       }, spec),
     };
@@ -58,11 +76,13 @@ export class CommandRouter {
     const strategy = this.executionStrategy();
     const linux = strategy === 'native-only' ? undefined : this.linux;
     const explicitIec = /^(?:\/(?:usr\/)?bin\/)?iec(?:-git)?$/.test(argv[0]);
-    const python = pythonCommandName(argv[0]) && this.nativePython;
-    if (strategy === 'linux-first' && !explicitIec && linux?.isAvailable?.() && (!policy || accepts(linux, policy, argv))) return linux;
+    const pkg = nativePackageCommandName(argv[0]);
+    const python = (pythonCommandName(argv[0]) || pkg && this.nativePython?.commands?.includes(pkg)) && this.nativePython;
+    const approvedNetwork = policy?.nativeNetworkApproval !== undefined;
+    if (!approvedNetwork && strategy === 'linux-first' && !explicitIec && linux?.isAvailable?.() && (!policy || accepts(linux, policy, argv))) return linux;
     if (policy && python && accepts(python, policy, argv)) return python;
     if (policy && this.iec?.supports(argv[0]) && accepts(this.iec, policy, argv)) return this.iec;
-    if (explicitIec) {
+    if (explicitIec || approvedNetwork || pkg && python) {
       throw error('ERR_OHOS_BACKEND_CONFINEMENT', 'IEC Shell 需要可用的原生隔离后端与会话授权');
     }
     let backend = python && !python.capabilities?.requiresPolicy ? python : linux;
@@ -92,6 +112,10 @@ export class CommandRouter {
     if (isNode(command)) return this.virtual.resolveExecutable('node', env, signal);
     if (virtualCommands.has(basename(command))) return this.virtual.resolveExecutable(command, env, signal);
     if (this.nativePython?.capabilities?.confinement?.length && /^python3?$/.test(basename(command)) && pythonCommandName(command)) {
+      signal?.throwIfAborted();
+      return command;
+    }
+    if (this.nativePython?.commands?.includes(nativePackageCommandName(command))) {
       signal?.throwIfAborted();
       return command;
     }

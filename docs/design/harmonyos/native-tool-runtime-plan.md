@@ -4,6 +4,21 @@
 
 以 DSH Go 鸿蒙发布标签 `v1.5.0-harmony.1`（`95f38e017ec549f95480b02540e21ce56c64fc7b`）为产品基线。`v1.5.0`（`f1e83213f41564decb1d544be84cc0ffd20db632`）是它的上游发布基线。计划文档在最新 `origin/main`（`25a869721be33bf3083c3f260550819ab388deca`）的独立工作树编写。主线与鸿蒙发布标签已分叉，实际实施分支需要保留鸿蒙发布标签上的 Linux 存储、网络和控制行为，并对照主线核对已有实现。Flutter UI、DeepSeek Harness 引擎及其 Node、插件、Skill、模型配置、远程连接和会话协议沿用现有实现。移植范围为执行服务、工具构建配方及运行时资源。 [鸿蒙标签](https://github.com/tianxingleo/dsh-go-for-harmonyos/tree/v1.5.0-harmony.1) · [本机引擎架构](../../architecture.md)
 
+## 当前候选构建
+
+应用接续已合并的 `ohos/linux-enhanced-layered`，基线为 `eb31609d`，应用版本沿用 `1.6.1`。兼容 HAP 保留 TinyEMU。以下接口由当前候选构建提供，后文记录上游分析、分阶段计划和各次验证。
+
+- 在会话中授权目录后，直接使用 `python3` 或 `iec -c '…'`。原生 Shell 在独立 UID 和受限目录中执行 mksh、toybox 及签名包中的命令，由监管进程回收整组子进程。原生作业成功退出后按文件观察值写回新建、覆盖、移动和删除。移动先发布目标，再移除来源。发现冲突时停止提交并报告已经写回的路径。多个文件按顺序写回，外部编辑器可与单文件提交竞争。 [路由](../../../runtime/ohos/process/command-router.mjs) · [工作区写回](../../../runtime/ohos/process/python-native-owner.mjs)
+- Bash 工具的 `network_origins` 接受明确的 `https://主机` 或 `ssh://主机:端口`。每次调用单独审批，HTTPS 使用随包 CA，SSH 使用工作区内提供的主机公钥。两种转发都使用鸿蒙宿主 DNS 并固定校验过的公网地址。支持批量 `curl -fsSL URL`、`git ls-remote URL`、`git clone --depth 1 URL` 和 `ssh -i 密钥 --known-hosts 主机公钥文件 user@host 命令`。SSH 使用 Dropbear 格式的客户端密钥，主机记录使用 Dropbear 识别的裸主机名格式。联网命令从 DSH 的 Bash 作业调用，`iec -c` 内的 Shell 管道保持离线。 [网络审批](../../../runtime/ohos/net/native-tool-approval.mjs) · [网络转发](../../../runtime/ohos/net/native-tool-broker.mjs) · [命令入口](../../../runtime/ohos/process/iec-native.mjs)
+- `dsh-package python 包名 install 版本 SHA256 --wheel 文件名` 安装纯 Python wheel。审批来源包含 PyPI 以及实际分发文件所在的固定仓库。重启后，原生 Python 从该授权工作区对应的持久化包里导入模块。`npm install 包名@版本 --sha256 摘要` 安装纯 JS 包，`npm export 包名` 将当前版本复制到获准目录的 `node_modules`。依赖逐个安装，生命周期脚本保持关闭。通过 `dsh-package python 包名 rollback` 或 `npm rollback 包名` 恢复上一代。包存放在 `files/dsh-native-packages`，内置运行库更新不会覆盖它。 [持久化存储](../../../runtime/ohos/process/native-package-store.mjs) · [纯包安装器](../../../runtime/ohos/native-tools/install-pure.py)
+- Git HTTPS 克隆接受单个目标分支、当前目录下的新文件夹以及完整或深度为 1 的历史。传输经过审批，Git 对象校验、写入和检出由隔离子进程里的原生 Git 完成。原生转发保留固定直连策略。需要自定义代理、完整 npm 解析、原生扩展安装或其他 Git 网络操作时使用已有兼容环境。 [IEC 网络命令](../../../runtime/ohos/process/iec-https.mjs)
+
+未签名的兼容 HAP 使用构建号 `12031327`。严格 ArkTS 编译、原生库依赖检查和 HAP 全量审计通过，SDK 为 OpenHarmony API 26.0.0.38，HMS 接口使用类型存根。HAP SHA-256 为 `362f291c434f85fb0d0b4a52d104a00fb6e9a40864ac5046a8251780dc9d06e3`。兼容归档 `ohos-3fbc397e227d83f035f095ad` 的 12,729 个负载文件通过校验。无 TinyEMU 资源归档 `ohos-4732e9ea8fd72d96cc7814b2` 的 12,723 个负载文件通过 ZIP 往返校验。无 TinyEMU 构建目标沿用专门的 Flutter AOT 参数，设备签名、覆盖安装及真机验收留在最后。
+
+宿主测试通过原生路由、工作区快照、包存储、取消、权限和原有 Node 插件回归。真实 HTTPS 转发取得 npm 元数据与 GitHub 仓库引用，并下载公开仓库的 Git 对象包。ARM64 仿真通过原生 Git 检出和文件读回、Dropbear 的主机密钥验证、标准流及退出状态。复测 PyPI 直连在构建环境中超时，PyPI 的元数据和分发地址转发由协议回归覆盖，真机需实际复测。
+
+ARM64 CPython 安装测试 wheel 后，另一个新作业成功导入该包。原生安装器经受控 HTTPS 安装 npm 的 `is-number@7.0.0`，Node 成功导入。运行时归档、上次可用版本与恢复测试合计 100 项通过。Android 补丁目标、摘要和文件逐项与合并基线的 234 条记录一致，该分支与 `origin/main` 的既有差异沿用原分支。
+
 ## 源码核对
 
 | 来源 | 已核对的版本或提交 | 对接结论 |
@@ -70,12 +85,18 @@ HAP 构建延续现有原生库白名单。审计 ARM64、共享库名称（SONA
 
 ## 当前实现与构建入口
 
-- 命令路由已接受可信宿主注入的 IEC 后端及隔离 Python 适配器。IEC 只消费原有审批流程产生的单次票据，作业适配层支持二进制双流、排队取消、超时和退出后输出收尾。测试用桥验证路由与生命周期接口。产品入口仍沿用现有虚拟命令和 TinyEMU，等待实际 IEC 子进程桥提供可验证的隔离与回收。 [IEC 后端](../../../runtime/ohos/process/iec-backend.mjs) · [路由回归](../../../runtime/tests/ohos/iec-backend.test.mjs)
+继续实现以 `ohos/linux-enhanced-layered` 的 `eb31609d` 为基线，沿用已合并的应用路由与隔离 Python。后续变更复用了独立工作树验证过的 IEC 作业库、受限程序目录和 Mbed TLS 构建输入。
+
+可选的 `libdsh_iec_job.so` 将现有 IEC Shell 路由接入专用进程组。已授权的物理工作区作业只可通过签名附带的程序目录启动原生命令，作业临时文件单独存放。现有权限过滤器限制工作目录与文件访问，终止时由监管进程回收作业根进程和后代。Linux 测试覆盖正常退出、取消、目录外读取拒绝、阻止后台进程另建会话、临时文件及资源清理。ARM64 仿真通过实际 mksh 与 toybox 的管道和重定向。 [应用执行入口](../../../runtime/ohos/native-tools/iec-child.c) · [隔离进程测试](../../../runtime/tests/ohos/iec-native-host.py)
+
+Git HTTPS 辅助程序和 curl 已改用固定的 Mbed TLS 3.6.8。ARM64 curl 通过公开 npm 注册表访问、证书校验和错误主机名拒绝，Git 辅助程序通过本地 Git 智能 HTTP 服务的 HTTPS 引用查询。应用中的 IEC 命令仍是离线作业。纯包安装器支持通过已审批的描述符下载，并可在当前版本目录缺失时回滚。应用安装入口及跨版本数据迁移仍待完成。 [HTTPS 回归](../../../tooling/ohos/research/native-tool-runtime/test-iec-git-https.sh) · [纯包存储测试](../../../runtime/tests/ohos/native-pure-packages.test.py)
+
+- 命令路由接受可信宿主注入的 IEC 后端及隔离 Python 适配器。IEC 消费原入口签发的一次性工作区票据，作业适配层支持二进制双流、排队取消、超时和退出后输出收尾。逻辑授权工作区的原生 Shell 接入和手机系统上的隔离、回收验证仍待完成。 [IEC 后端](../../../runtime/ohos/process/iec-backend.mjs) · [路由回归](../../../runtime/tests/ohos/iec-backend.test.mjs)
 - `python3 tooling/ohos/research/native-tool-runtime/stage-iec.py --guncat <checkout> --out <new-dir>` 从固定的 Git 对象提取 IEC 和 Python 构建参考源及许可。脚本排除随包的预编译库、归档和上游 Node。此输出仅供构建和研究，发布仍需逐个核对工具及其依赖的构建来源和许可证。 [提取脚本](../../../tooling/ohos/research/native-tool-runtime/stage-iec.py)
 - `tooling/ohos/build-hap.sh --debug --probe-native-runtime` 在调试版中加入隔离探针。首次启动本机引擎时探针尝试启动使用独立 UID 的子进程，从只读文件描述符读入自建标记，检查子进程能否直接打开对应私有路径，记录只读描述符写入及网络套接字创建的结果。设备日志标签为 `DSHNativeProbe`。探针只生成和清理自建夹具。此诊断无法确认整棵进程树回收或验证直接联网。 [探针源码](../../../tooling/ohos/research/native-tool-runtime/probe.c)
 - 实验性无虚拟机构建在 `compose-runtime.py` 和 `build-hap.sh` 两端都传 `--without-linux`。组合器写入固定标记，打包拒绝标记和构建参数不一致及任何 TinyEMU 库或客体资产。运行时标记禁止创建 Linux 控制器，因此不会启用或下载客体。无虚拟机构建在原生执行通过验收后才进入发布范围。 [运行时组合器](../../../runtime/ohos/package/compose-runtime.py) · [打包检查](../../../runtime/ohos/package/linux-assets.py)
 
-待完成的产品接线包括 IEC 命令的隔离执行桥、原生作业对既有路径的更新与删除、用户包安装与作业导入、运行时数据迁移，以及命令行联网转发。实验探针和无虚拟机构建需要通过完整鸿蒙构建验证与设备验收。
+待完成的产品接线包括逻辑授权工作区的原生 Shell、原生作业对既有路径的更新与删除、用户包安装与作业导入、运行时数据迁移，以及命令行联网转发。实验探针和无虚拟机构建需要通过完整鸿蒙构建验证与设备验收。
 
 WSL 上使用固定 Node 24.22.1 运行命令路由、授权、工作区快照和作业桥接回归，29 项通过。固定 IEC 源码在 Linux 主机上编译并通过其会话自测的 24 项断言。OpenHarmony API 26 严格 ArkTS 检查通过，HMS 接口使用类型存根。隔离探针和 Python 宿主绑定已用目标 SDK 交叉编译。完整 HAP 构建和设备验证尚未进行。
 
@@ -129,7 +150,9 @@ IEC 的 ARM64 命令验收夹具验证了 mksh 管道和重定向、toybox 读�
 
 IEC 的继承通道补丁保留上游作业协议。客户端为每次调用创建匿名套接字对，通过当前作业继承的描述符送达本作业服务，免去按路径连接全局 Unix 套接字的权限。Linux 主机在禁用 `socket` 和 `connect` 的条件下验证了真实服务启动共享库命令，传递 stdin 和两路输出并回报退出码。生产集成仍要把服务放进独立鸿蒙沙箱，并确保整组子进程回收及对联网请求按现有审批办理。 [IEC 通道补丁](../../../tooling/ohos/research/native-tool-runtime/iec-private-transport.patch) · [可复现测试](../../../tooling/ohos/research/native-tool-runtime/test-iec-transport.sh)
 
-已运行的宿主回归命令如下。Flutter 检查使用 Linux x64 测试引擎，原生 Python 和命令验证使用 OpenHarmony ARM64 交叉编译产物与 QEMU。当前源码对应的 Flutter 鸿蒙 AOT 需要固定版本的 macOS ARM64 工具链或同源码的构建产物，本地 Windows 和 WSL 缺少它。完整 HAP 的构建、审计和设备签名仍待完成。 [鸿蒙构建输入](../../../app/ohos/README.md)
+已运行的宿主回归命令如下。Flutter 检查使用 Linux x64 测试引擎，原生 Python 和命令验证使用 OpenHarmony ARM64 交叉编译产物与 QEMU。兼容构建的 Flutter 鸿蒙 AOT 来自合并基线 `eb31609d` 的 macOS 构建，新增执行后端未更改 Dart 源码。 [AOT 构建](https://github.com/tianxingleo/dsh-go-for-harmonyos/actions/runs/47025163370) · [鸿蒙构建输入](../../../app/ohos/README.md)
+
+兼容构建的 `check-arkts.sh --full --hms-stubs --distribution device` 完成了全量打包及 HAP 审计。未签名 HAP 的 SHA-256 为 `2234a29165188189f2adb215ebad4c3c7de35d7e89ecc85c267cc95b01878576`。该产物沿用基线的应用版本 `1.6.1` 与构建号 `1`，HMS 检查使用类型存根，设备签名与安装未执行。兼容归档 `ohos-f76e093e9ca33cf1f1763123` 核验 12,723 项，无 TinyEMU 资源归档 `ohos-646656cfe7c1ef3b86f86b43` 核验 12,717 项。两种归档均通过 ZIP 往返检查。
 
 ```bash
 node --test runtime/tests/ohos/{native-workspace-snapshot,native-tool-broker,iec-backend}.test.mjs

@@ -51,9 +51,11 @@ import '../web/web_view_guard.dart';
 import '../web/web_view_page.dart' show RendererGone;
 import 'media/media_video_viewer.dart' show MediaVideoViewerPage;
 import 'preview/page_server.dart';
+import 'preview/document_viewer_server.dart';
 import 'preview/zip_listing.dart';
 
 part 'preview/rich_previews.dart';
+part 'preview/document_preview.dart';
 
 /// Lines per text page, and the most a preview holds.
 const previewPageLines = 500;
@@ -87,6 +89,7 @@ String _extensionOf(String path) {
 enum PreviewMode {
   image,
   pdf,
+  document,
 
   /// Converted to PDF by the Host.
   office,
@@ -116,6 +119,9 @@ enum PreviewMode {
 /// Unknown types try text: a binary file then says it can't be previewed.
 PreviewMode previewModeOf(String path, {bool officeToPdf = false, String? operatingSystem}) {
   final ext = _extensionOf(path);
+  if ((operatingSystem ?? Platform.operatingSystem) == 'ohos' && (ext == 'docx' || ext == 'pdf')) {
+    return PreviewMode.document;
+  }
   if (ext == 'xlsx' || ext == 'xlsm') return PreviewMode.workbook;
   if (ext == 'csv' || ext == 'tsv') return PreviewMode.table;
   if (ext == 'zip') return PreviewMode.archive;
@@ -166,8 +172,8 @@ bool isTextLikePath(String path) {
 /// App 里能直接预览的:位图、PDF、Markdown、文本与代码、CSV / TSV / XLSX、
 /// 网页与 SVG、ZIP 的目录,安卓上还有音频,安卓和鸿蒙上还有视频;
 /// [officeToPdf](Host 能转换)时还有 Office 文档(转成 PDF 再看)。
-bool artifactPreviewable(Artifact artifact, {bool officeToPdf = false}) {
-  final mode = previewModeOf(artifact.path, officeToPdf: officeToPdf);
+bool artifactPreviewable(Artifact artifact, {bool officeToPdf = false, String? operatingSystem}) {
+  final mode = previewModeOf(artifact.path, officeToPdf: officeToPdf, operatingSystem: operatingSystem);
   if (mode == PreviewMode.unsupported) return false;
   // A saved page (.mhtml) reads better in a browser than as its source.
   if (artifact.kind == ArtifactKind.web && mode == PreviewMode.text) return false;
@@ -188,6 +194,10 @@ Future<void> runArtifactAction(
 }) async {
   final l10n = context.l10n;
   if (action == ArtifactAction.preview) {
+    if (ref.read(operatingSystemProvider) == 'ohos') {
+      final files = ref.read(artifactFilesProvider);
+      if (await files.trySystemPreview(sessionId, artifact) || !context.mounted) return;
+    }
     await Navigator.of(context).push(ArtifactPreviewPage.route(sessionId: sessionId, artifact: artifact));
     return;
   }
@@ -253,6 +263,8 @@ Future<Artifact> _absolute(WidgetRef ref, String sessionId, Artifact artifact) a
   return switch (code) {
     'snapshot-too-large' => (title: appL10n.viewArtifactLarge, message: null, fix: _Fix.none),
     'sheet' => (title: appL10n.viewArtifactNoPreview, message: null, fix: _Fix.open),
+    'document-viewer-assets' ||
+    'document-viewer-render' => (title: appL10n.viewArtifactOpenFailed, message: null, fix: _Fix.open),
     'workspace-file/not-text' => (
       title: appL10n.viewArtifactNoPreview,
       message: appL10n.viewArtifactNotText,
@@ -287,6 +299,25 @@ class PreviewHost extends InheritedWidget {
 Future<void> openPreview(BuildContext context, Widget page) async {
   if (PreviewHost.maybeOf(context) case final host?) return host.show(page);
   await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+}
+
+Future<void> openArtifactPreview(
+  BuildContext context, {
+  required String sessionId,
+  required Artifact artifact,
+  void Function(double?)? onProgress,
+}) async {
+  ProviderContainer? container;
+  try {
+    container = ProviderScope.containerOf(context, listen: false);
+  } on StateError {
+    // Standalone Markdown can display an app preview without an active Host.
+  }
+  if (container != null && container.read(operatingSystemProvider) == 'ohos') {
+    final files = container.read(artifactFilesProvider);
+    if (await files.trySystemPreview(sessionId, artifact, onProgress: onProgress) || !context.mounted) return;
+  }
+  await openPreview(context, ArtifactPreviewPage(sessionId: sessionId, artifact: artifact));
 }
 
 class ArtifactPreviewPage extends ConsumerStatefulWidget {
@@ -462,7 +493,9 @@ class _ArtifactPreviewPageState extends ConsumerState<ArtifactPreviewPage> {
     GlassIconButton(icon: AppIcons.more, tooltip: context.l10n.viewArtifactMore, onPressed: _busy ? null : _menu),
   ];
 
-  VoidCallback? get _openElsewhere => _busy ? null : () => _act(ArtifactAction.open);
+  VoidCallback? get _openElsewhere => _busy
+      ? null
+      : () => _act(ref.read(operatingSystemProvider) == 'ohos' ? ArtifactAction.openWith : ArtifactAction.open);
 
   /// The folder the file is in: relative to the workspace when it is in it
   /// (「工作区」 at its top), else as the Host names it.
@@ -487,11 +520,8 @@ class _ArtifactPreviewPageState extends ConsumerState<ArtifactPreviewPage> {
     // Only Office files depend on the connection (can the Host convert?).
     final office = isOfficePath(_artifact.path);
     final convert = office && ref.watch(artifactFilesProvider).canConvertOffice;
-    var mode = previewModeOf(
-      _artifact.path,
-      officeToPdf: convert,
-      operatingSystem: ref.watch(operatingSystemProvider),
-    );
+    final operatingSystem = ref.watch(operatingSystemProvider);
+    var mode = previewModeOf(_artifact.path, officeToPdf: convert, operatingSystem: operatingSystem);
     if (mode == PreviewMode.table && _asText) mode = PreviewMode.text;
     if (mode == PreviewMode.workbook && _asPdf) mode = PreviewMode.office;
 
@@ -590,6 +620,12 @@ class _ArtifactPreviewPageState extends ConsumerState<ArtifactPreviewPage> {
       body = PreviewNotice(icon: AppIcons.delete, title: l10n.viewArtifactMissing);
     } else {
       body = switch (mode) {
+        PreviewMode.document => _DocumentPreview(
+          key: ValueKey((_artifact.path, _revision)),
+          sessionId: widget.sessionId,
+          artifact: _artifact,
+          onOpen: _openElsewhere,
+        ),
         PreviewMode.web || PreviewMode.svg => _WebPreview(
           key: ValueKey((mode, _artifact.path)),
           sessionId: widget.sessionId,
@@ -642,8 +678,8 @@ class _ArtifactPreviewPageState extends ConsumerState<ArtifactPreviewPage> {
           glyph: FileGlyph(name: _artifact.name, size: 56),
           title: l10n.viewArtifactNoPreview,
           message: _artifact.typeLabel,
-          actionLabel: l10n.commonOpenWith,
-          onAction: _openElsewhere,
+          actionLabel: operatingSystem == 'ohos' ? l10n.commonOpen : l10n.commonOpenWith,
+          onAction: _busy ? null : () => _act(ArtifactAction.open),
         ),
       };
     }

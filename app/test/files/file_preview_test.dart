@@ -5,6 +5,7 @@
 import 'dart:io';
 
 import 'package:archive/archive.dart';
+import 'package:dsh_app/state/android_features.dart';
 import 'package:dsh_app/state/artifacts.dart';
 import 'package:dsh_app/ui/chat/artifact_preview.dart';
 import 'package:dsh_app/ui/chat/render/code_block.dart';
@@ -42,6 +43,42 @@ String _lines(int n) => [for (var i = 1; i <= n; i++) 'line $i'].join('\n');
 
 void main() {
   setUpAll(loadTestFonts);
+
+  for (final supported in [true, false]) {
+    testWidgets('HarmonyOS workspace tap asks Preview Kit first (supported: $supported)', (tester) async {
+      usePhoneView(tester);
+      final ws = sampleWorkspace();
+      const files = MethodChannel('dsh/files');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(files, (call) async {
+        calls.add(call);
+        return switch (call.method) {
+          'resolveGuest' => '/sandbox/cache/notes 2.txt',
+          'preview' => supported,
+          _ => null,
+        };
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(files, null));
+      await tester.pumpWidget(
+        filesApp(
+          const Scaffold(body: WorkspaceFilesTab(sessionId: 's1')),
+          ws,
+          overrides: [
+            operatingSystemProvider.overrideWithValue('ohos'),
+            sessionArtifactsProvider('s1').overrideWithValue(const []),
+          ],
+        ),
+      );
+      await pumpFrames(tester, 8);
+      await tester.tap(find.text('notes 2.txt'));
+      await pumpFrames(tester, 12);
+
+      expect(calls.map((call) => call.method), ['resolveGuest', 'preview']);
+      expect(calls.last.arguments, {'path': '/sandbox/cache/notes 2.txt', 'name': 'notes 2.txt', 'mime': 'text/plain'});
+      expect(find.byType(ArtifactPreviewPage), supported ? findsNothing : findsOneWidget);
+    });
+  }
 
   testWidgets('code: syntax colours, line numbers, pages as you scroll', (tester) async {
     final ws = sampleWorkspace()..write('big.log', _lines(1200));
@@ -172,6 +209,38 @@ void main() {
     expect(find.text('用其他应用打开'), findsOneWidget);
   });
 
+  testWidgets('HarmonyOS workspace audio file requests system preview', (tester) async {
+    usePhoneView(tester);
+    final ws = sampleWorkspace()..write('录音.mp3', '');
+    const files = MethodChannel('dsh/files');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(files, (call) async {
+      calls.add(call);
+      return call.method == 'resolveGuest' ? '/sandbox/cache/录音.mp3' : null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(files, null));
+    await tester.pumpWidget(
+      filesApp(
+        FilePreviewPage(sessionId: 's1', path: '${ws.root}/录音.mp3'),
+        ws,
+        overrides: [operatingSystemProvider.overrideWithValue('ohos')],
+      ),
+    );
+    await pumpFrames(tester, 8);
+    expect(calls, isEmpty);
+
+    await tester.tap(find.text('打开'));
+    await pumpFrames(tester, 8);
+    expect(calls.map((call) => call.method), ['resolveGuest', 'open']);
+    expect(calls.last.arguments, {
+      'path': '/sandbox/cache/录音.mp3',
+      'name': '录音.mp3',
+      'mime': 'audio/mpeg',
+      'chooser': false,
+    });
+  });
+
   testWidgets('a ZIP lists what it holds from its directory alone', (tester) async {
     final archive = Archive()
       ..add(ArchiveFile.string('site/index.html', '<h1>hi</h1>'))
@@ -233,7 +302,9 @@ void main() {
     expect(previewModeOf('site/index.HTML'), PreviewMode.web);
     expect(previewModeOf('saved.mhtml'), PreviewMode.text);
     expect(previewModeOf('r.pdf'), PreviewMode.pdf);
+    expect(previewModeOf('r.pdf', operatingSystem: 'ohos'), PreviewMode.document);
     expect(previewModeOf('r.docx'), PreviewMode.unsupported);
+    expect(previewModeOf('r.DOCX', operatingSystem: 'ohos'), PreviewMode.document);
     expect(previewModeOf('r.docx', officeToPdf: true), PreviewMode.office);
     expect(previewModeOf('r.xls', officeToPdf: true), PreviewMode.office);
     expect(previewModeOf('r.xlsx'), PreviewMode.workbook);

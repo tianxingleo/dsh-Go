@@ -40,6 +40,36 @@ test('DNS results cannot carry loopback, private, mapped or non-public addresses
   }
 });
 
+test('SSH authority is restricted to the approved host and port and closes the joined socket', async () => {
+  let options;
+  const [socket, peer] = duplexPair();
+  const broker = makeBroker({ origins: ['ssh://code.example.com:2222'] }, {
+    lookup: async host => {
+      assert.equal(host, 'code.example.com');
+      return [publicAddress];
+    },
+    connect(request) {
+      options = request;
+      request.signal.addEventListener('abort', () => socket.destroy(), { once: true });
+      queueMicrotask(() => socket.emit('connect'));
+      return socket;
+    },
+  });
+  await assert.rejects(broker.openSsh('ssh://code.example.com:22'), denied);
+  await assert.rejects(broker.openSsh('ssh://127.0.0.1:2222'), denied);
+  await assert.rejects(broker.request({ url: 'https://code.example.com' }), denied);
+  assert.equal(await broker.openSsh('ssh://code.example.com:2222'), socket);
+  assert.equal(options.port, 2222);
+  options.lookup('code.example.com', { all: true }, (cause, results) => {
+    assert.ifError(cause);
+    assert.deepEqual(results, [publicAddress]);
+  });
+  const closed = once(socket, 'close');
+  broker.close();
+  await closed;
+  peer.destroy();
+});
+
 test('the approved destination retains TLS hostname and gets pinned DNS, filtered response and no auto redirect', async () => {
   const broker = makeBroker({}, { lookup: async () => [publicAddress], request: respond((url, options) => {
     assert.equal(url.hostname, 'registry.example.com');

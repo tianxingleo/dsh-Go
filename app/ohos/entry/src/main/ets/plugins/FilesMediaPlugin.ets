@@ -1,4 +1,5 @@
-// UNCOMPILED_HMS、未在真机核实。PDFKit 独立于公开文件/选择器/媒体接口；使用安全 openUserFile。
+// UNCOMPILED_HMS、未在真机核实。PDF Kit 和 Preview Kit 复用安全的 openUserFile。
+import { filePreview } from '@kit.PreviewKit';
 import fs from '@ohos.file.fs';
 import picker from '@ohos.file.picker';
 import fileUri from '@ohos.file.fileuri';
@@ -46,7 +47,8 @@ export default class FilesMediaPlugin implements FlutterPlugin, AbilityAware {
     this.media = new MethodChannel(binding.getBinaryMessenger(), 'dsh/media');
     this.files.setMethodCallHandler({ onMethodCall: (call: MethodCall, result: MethodResult): void => {
       if (this.engineBinding !== binding) { result.error('cancelled', '窗口已关闭，操作已取消。', null); return; }
-      if (!['resolveGuest', 'listOutputs', 'open', 'saveToDownloads', 'pdfInfo', 'pdfPage', 'pdfClose'].includes(call.method)) {
+      if (!['resolveGuest', 'listOutputs', 'open', 'preview', 'documentViewer', 'saveToDownloads',
+        'pdfInfo', 'pdfPage', 'pdfClose'].includes(call.method)) {
         result.notImplemented(); return;
       }
       this.reply(this.fileCall(call), result);
@@ -214,6 +216,27 @@ export default class FilesMediaPlugin implements FlutterPlugin, AbilityAware {
     return this.pdf;
   }
 
+  private async tryPreview(context: common.UIAbilityContext, uri: string, name: string, mime: string,
+    generation: number): Promise<boolean> {
+    try {
+      const supported = await filePreview.canPreview(context, uri);
+      this.active(generation);
+      if (!supported) {
+        hilog.info(0x3F00, 'DshFiles', 'Preview Kit 判定文件不可预览');
+        return false;
+      }
+      // Preview Kit uses different MIME names for these audio formats.
+      const previewMime = mime === 'audio/mp4' ? 'audio/mp4a-latm' : mime === 'audio/wav' ? 'audio/x-wav' : mime;
+      await filePreview.openPreview(context, { title: name, uri: uri, mimeType: previewMime });
+      hilog.info(0x3F00, 'DshFiles', 'Preview Kit 已接受打开请求');
+      return true;
+    } catch (error) {
+      this.active(generation);
+      hilog.warn(0x3F00, 'DshFiles', 'Preview Kit 调用失败：%{public}d', (error as BusinessError).code ?? 0);
+      return false;
+    }
+  }
+
   private async fileCall(call: MethodCall): Promise<Any> {
     const generation = this.generation;
     const path = (call.argument('path') ?? '') as string;
@@ -226,6 +249,11 @@ export default class FilesMediaPlugin implements FlutterPlugin, AbilityAware {
           return null;
         }
       case 'listOutputs': return await this.outputs((call.argument('depth') ?? 3) as number, generation);
+      case 'documentViewer': {
+        const bytes = await this.context!.resourceManager.getRawFileContent('dsh-document-viewer.zip');
+        this.active(generation);
+        return bytes;
+      }
       case 'pdfClose': {
         const pdf = this.pdf;
         if (pdf) await pdf.close();
@@ -243,13 +271,18 @@ export default class FilesMediaPlugin implements FlutterPlugin, AbilityAware {
         this.active(generation);
         return bytes;
       }
-      case 'open': {
-        // No public way to force a chooser: viewData shows the system's when several apps match.
+      case 'open':
+      case 'preview': {
         const context = this.ui();
         const copy = await this.snapshot(path, name, generation);
         this.active(generation);
-        await context.startAbility({ action: 'ohos.want.action.viewData', uri: fileUri.getUriFromPath(copy),
-          type: (call.argument('mime') ?? 'application/octet-stream') as string,
+        const uri = fileUri.getUriFromPath(copy);
+        const mime = (call.argument('mime') ?? 'application/octet-stream') as string;
+        if (call.method === 'preview') return this.tryPreview(context, uri, name, mime, generation);
+        if (call.argument('chooser') !== true && await this.tryPreview(context, uri, name, mime, generation)) return null;
+        this.active(generation);
+        // viewData lets the system choose the matching external app(s).
+        await context.startAbility({ action: 'ohos.want.action.viewData', uri: uri, type: mime,
           flags: wantConstant.Flags.FLAG_AUTH_READ_URI_PERMISSION });
         return null;
       }

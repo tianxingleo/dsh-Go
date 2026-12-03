@@ -560,11 +560,35 @@
         }
       }
     },
+    "ohos-agent-execution-guidance.diff": {
+      "0.2.2-rc.1": {
+        "node_modules/@deepseek-ai/dsh-bash-sandbox/lib/index.js": {
+          "after": "b37fe23e5eb467c5985e16c32e4fb015d1014d015a133f3691eede7917335926",
+          "before": "0f788f99113ba7411eb33af71cdafabd07b73cf012c1715c819e03f3f77f342d"
+        },
+        "node_modules/@deepseek-ai/dsh-skill-office/lib/index.js": {
+          "after": "c0383c564683eff6a8dd302c2b27a138daa1b8767664571277e365c75d5c9986",
+          "before": "906e88075e67bdda47d9d5e13686d44dc3a1d332eef2c3df4af1d1be5f15df42"
+        },
+        "node_modules/@deepseek-ai/dsh-tool-bash/lib/index.js": {
+          "after": "a05066bba4d9a2bfcd53af4b4ecd4d8108b653af2a6fd728c20835fdcb4ac385",
+          "before": "32cb56eea224dff0c218a553a7ad43d03a5e0ef7785d882a79496f767e963e5c"
+        }
+      }
+    },
     "ohos-api-gateway-idle.diff": {
       "0.2.2-rc.1": {
         "node_modules/@deepseek-ai/dsh-api-gateway/lib/index.js": {
           "after": "317fded12f60ce9f3f39a3c92f6ab6942f11f9e8d7dd6988e8baa6bab4e8703c",
           "before": "d2eb9c6329133a42ffbaa1b0815d014d2b48e167d9ab1be3b3de06cfeaaafff0"
+        }
+      }
+    },
+    "ohos-attachment-boundary.diff": {
+      "0.2.2-rc.1": {
+        "node_modules/@deepseek-ai/dsh-attachment-local/lib/index.js": {
+          "after": "f02048083bcd931c9d0d6f404685eb3b30619dea35f38bc0c5048085884807ed",
+          "before": "fe0d80a1badf6b1faf26f6a2cf908b011c02ca5a3247ab081aabab3b8511a60a"
         }
       }
     },
@@ -2501,7 +2525,7 @@
     "zzzzzzzzzzz-ohos-native-network-approval.diff": {
       "0.2.2-rc.1": {
         "node_modules/@deepseek-ai/dsh-tool-bash/lib/index.js": {
-          "after": "80590f8c10699491b745a40c6dab1c9710045d9cf38b9035eb0c441a953ef633",
+          "after": "32cb56eea224dff0c218a553a7ad43d03a5e0ef7785d882a79496f767e963e5c",
           "before": "165a6be735c9268d1918a7345f975e2b47c90f452457388dbeef48dceff9c8a7"
         }
       }
@@ -3605,7 +3629,9 @@
       "ohos-jobs-active.diff",
       "ohos-piai-text-preabort.diff",
       "ohos-inspector-unavailable.diff",
-      "zzzzzzzzzzz-ohos-native-network-approval.diff"
+      "zzzzzzzzzzz-ohos-native-network-approval.diff",
+      "ohos-agent-execution-guidance.diff",
+      "ohos-attachment-boundary.diff"
     ]
   }
 }

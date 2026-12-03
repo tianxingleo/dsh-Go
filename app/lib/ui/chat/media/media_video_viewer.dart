@@ -218,7 +218,7 @@ class _MediaVideoViewerPageState extends State<MediaVideoViewerPage> with Widget
           /* External fallback must still work. */
         }
       }
-      await widget.files.open(widget.sessionId, _artifact);
+      await widget.files.open(widget.sessionId, _artifact, chooser: Platform.operatingSystem == 'ohos');
     } catch (error) {
       if (mounted) messenger.showSnackBar(SnackBar(content: Text(artifactErrorText(error))));
     } finally {

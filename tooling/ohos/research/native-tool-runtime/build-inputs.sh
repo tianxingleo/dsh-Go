@@ -16,6 +16,8 @@ archive_input() {
       url=https://codeload.github.com/madler/zlib/tar.gz/refs/tags/v1.3.1 ;;
     curl) sha=d54dd598bf05927a726deb38df31c6a255ba83ff1de57c5d1464dac3ed8f44a1
       url=https://curl.se/download/curl-8.22.0.tar.gz ;;
+    mbedtls) sha=bc54b818e87f49c0b3281dd85d24adaede0e63b4e822e3fbd49c005a38b9595b
+      url=https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.8/mbedtls-3.6.8.tar.bz2 ;;
     libarchive) sha=879acd83c3399c7caaee73fe5f7418e06087ab2aaf40af3e99b9e29beb29faee
       url=https://libarchive.org/downloads/libarchive-3.7.7.tar.xz ;;
     jq) sha=fc75b1824aba7a954ef0886371d951c3bf4b6e0a921d1aefc553f309702d6ed1

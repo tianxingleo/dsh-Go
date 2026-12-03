@@ -13,7 +13,8 @@ PYTHON = frozenset({'libdsh_python.so', 'libpython3.14.so'})
 QEMU = frozenset({'libdsh_qemu_host.so', 'libdsh_qemu_worker.so', 'libqemu-img.so',
                   'libqemu-system-aarch64-tci.so', 'libqemu-system-aarch64.so'})
 IEC = frozenset({'libdsh_iec.so', 'libdsh_iec_child.so', 'libmksh.so', 'libtoybox.so'})
-IEC_TOOLS = frozenset({'libgit.so', 'libcurlcmd.so', 'libdropbear.so'})
+IEC_TOOLS = frozenset({'libgit.so', 'libcurlcmd.so', 'libdropbear.so', 'libdsh_iec_job.so',
+                       'libjqcmd.so', 'libbsdtar.so', 'libbsdcpio.so', 'libbsdunzip.so', 'libzipcmd.so'})
 IEC_PYTHON = frozenset(f'libdsh_iec_{name}.so' for name in
                        ('python', 'crypto', 'ssl', 'z', 'sqlite3', 'bz2', 'lzma'))
 PYTHON_MODULE = re.compile(r'(?:[A-Za-z0-9_]+\.cpython-312-aarch64-linux-gnu'

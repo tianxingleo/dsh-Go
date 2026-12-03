@@ -6,6 +6,7 @@
 #include <stdbool.h>
 #include <AbilityKit/native_child_process.h>
 #include <dirent.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -129,6 +130,7 @@ typedef struct {
     char *argv[MAX_ARGUMENTS];
     char *env[MAX_ENV];
     int keys;
+    bool shell;
     DshPythonJob job;
 } JobManifest;
 
@@ -174,10 +176,12 @@ static bool ReadJobManifest(int fd[CHANNEL_COUNT], JobManifest *manifest)
     int paths = Vector(&cursor, end, manifest->modules, MAX_PATHS);
     job->argc = Vector(&cursor, end, manifest->argv, MAX_ARGUMENTS);
     manifest->keys = Vector(&cursor, end, manifest->env, MAX_ENV);
-    if (!magic || strcmp(magic, "dsh-python-job-2") || !job->relative_cwd || !mode
+    manifest->shell = magic && !strcmp(magic, "dsh-iec-job-1");
+    if (!magic || (!manifest->shell && strcmp(magic, "dsh-python-job-2")) || !job->relative_cwd || !mode
         || (strcmp(mode, "read-only") && strcmp(mode, "workspace-write"))
         || !job->python_home || *job->python_home != '/' || !job->private_job_parent || *job->private_job_parent != '/'
-        || paths <= 0 || job->argc <= 0 || manifest->keys < 0 || cursor != end) return false;
+        || paths <= 0 || job->argc <= 0 || manifest->keys < 0 || cursor != end
+        || (manifest->shell && (fd[ASSETS] >= 0 || (fd[HTTPS] >= 0 && strcmp(manifest->argv[0], "ssh"))))) return false;
     job->argv = manifest->argv;
     job->module_paths = (const char *const *)manifest->modules;
     job->module_path_count = (size_t)paths;
@@ -192,11 +196,24 @@ static _Noreturn void RunWorker(int fd[CHANNEL_COUNT], int assets, JobManifest *
     for (int i = 0; i < 3; i++) if (dup2(fd[INPUT + i], i) < 0) _Exit(125);
     if (!CloseOtherDescriptors(fd[WORKSPACE], manifest->job.workspace_fd, fd[HTTPS],
             manifest->job.ready_fd, fd[ASSETS], assets, manifest->job.scratch_fd)
-        || !SetJobEnvironment(manifest->env, manifest->keys, fd[HTTPS])) _Exit(125);
+        || !SetJobEnvironment(manifest->env, manifest->keys, manifest->shell ? -1 : fd[HTTPS])) _Exit(125);
     char scratch[PATH_MAX];
     if (fchdir(manifest->job.scratch_fd) || !getcwd(scratch, sizeof(scratch))
         || setenv("TMPDIR", scratch, 1) || setenv("HOME", scratch, 1)
         || setenv("MPLCONFIGDIR", scratch, 1)) _Exit(125);
+    if (manifest->shell) {
+        typedef int (*IecSnapshot)(int, int, int, bool, int, char **, int, int);
+        void *library = dlopen("libdsh_iec_child.so", RTLD_NOW | RTLD_LOCAL);
+        IecSnapshot run = library ? (IecSnapshot)dlsym(library, "DshRunIecSnapshot") : NULL;
+        DshPythonJob *job = &manifest->job;
+        if (!run || DshImportWorkspaceAt(fd[WORKSPACE], job->workspace_fd, job->relative_cwd)) _Exit(125);
+        close(fd[WORKSPACE]);
+        int result = run(job->workspace_fd, job->scratch_fd, assets, job->writable_workspace,
+            job->argc, manifest->argv, job->ready_fd, fd[HTTPS]);
+        (void)fflush(stdout);
+        (void)fflush(stderr);
+        _Exit(result);
+    }
     if (assets >= 0 && !InstallAssets(manifest, fd[ASSETS], assets)) {
         fputs("ERR_OHOS_PYTHON_INIT: 无法载入签名运行库资源\n", stderr);
         _Exit(125);
@@ -308,7 +325,7 @@ void DshIsolatedPythonMain(NativeChildProcess_Args arguments)
     }
     enum { JOB_WORKSPACE, JOB_SCRATCH, JOB_ASSETS, JOB_DIRECTORIES };
     DshWorkspace directories[JOB_DIRECTORIES];
-    size_t count = fd[ASSETS] >= 0 ? JOB_DIRECTORIES : JOB_ASSETS;
+    size_t count = fd[ASSETS] >= 0 || manifest->shell ? JOB_DIRECTORIES : JOB_ASSETS;
     for (size_t i = 0; i < count; i++) {
         if (!DshCreateWorkspace(manifest->job.private_job_parent, &directories[i])) continue;
         int reason = errno;
@@ -323,7 +340,7 @@ void DshIsolatedPythonMain(NativeChildProcess_Args arguments)
     pid_t worker = fork();
     if (worker == 0) {
         close(ready[0]);
-        RunWorker(fd, fd[ASSETS] < 0 ? -1 : directories[JOB_ASSETS].root, manifest, supervisor);
+        RunWorker(fd, count == JOB_DIRECTORIES ? directories[JOB_ASSETS].root : -1, manifest, supervisor);
     }
     if (worker < 0) {
         int reason = errno;

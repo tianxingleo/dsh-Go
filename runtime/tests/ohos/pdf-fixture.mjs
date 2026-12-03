@@ -77,6 +77,7 @@ export async function pdfFixture(t,options={}){
     if(name==='./HmsPdfKit'){kitLoads++;return Promise.resolve(opt.beforeKitLoad?.()).then(()=>load(resolve(dirname(path),name+'.ets')));}
     if(name.startsWith('.'))return load(resolve(dirname(path),name+'.ets'));
     if(name==='@kit.PDFKit'){if(opt.kitFailure)throw Error('controlled unavailable PDF Kit');return{pdfService:kit};}
+    if(name==='@kit.PreviewKit')return{filePreview:{async canPreview(){return false;}}};
     if(name==='@ohos.file.fs')return{default:api};if(name==='@ohos.multimedia.image')return{default:image};
     if(name==='@ohos/flutter_ohos')return{MethodChannel:Channel};
     if(name==='@ohos.util')return{default:{TextEncoder:class{encodeInto(text){return new TextEncoder().encode(text);}}}};

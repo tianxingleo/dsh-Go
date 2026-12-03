@@ -34,6 +34,7 @@ class _Android {
   final calls = <MethodCall>[];
   final shares = <MethodCall>[];
   Object? openError;
+  bool systemPreview = false;
 
   /// What 'saveToDownloads' answers, when not Android's own: HarmonyOS's URI.
   String? savedAt;
@@ -53,6 +54,8 @@ class _Android {
         case 'open':
           if (openError case final error?) throw error;
           return null;
+        case 'preview':
+          return systemPreview;
         case 'saveToDownloads':
           await saveGate;
           if (saveError case final error?) throw error;
@@ -165,6 +168,19 @@ class _RemoteCarrier extends DshCarrier {
 }
 
 void main() {
+  testWidgets('HarmonyOS artifact tap opens a PDF with Preview Kit first', (tester) async {
+    usePhoneView(tester);
+    final platform = _Android()..systemPreview = true;
+    platform.install(tester);
+    await tester.pumpWidget(_card([_pdf], os: 'ohos'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('report.pdf'));
+    await tester.pumpAndSettle();
+
+    expect(platform.methods, ['resolveGuest', 'preview']);
+    expect(platform.last('preview')['mime'], 'application/pdf');
+  });
+
   setUpAll(loadTestFonts);
 
   testWidgets('open, share, save and copy go through the platform channels', (tester) async {

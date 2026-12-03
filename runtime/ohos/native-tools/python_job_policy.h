@@ -17,4 +17,7 @@ int DshRestrictPythonJob(int workspace, int scratch, const char *python_home, co
 int DshRestrictNativeJob(int workspace, int scratch, const char *assets, const void *library_symbol,
     bool writable, bool descendants);
 
+int DshRestrictNativePaths(int workspace, int scratch, int assets, int libraries,
+    bool writable, bool descendants);
+
 #endif

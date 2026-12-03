@@ -48,7 +48,7 @@ NATIVE_TOOLS="$(realpath "$HERE/../../../../runtime/ohos/native-tools")"
   -Wno-unused-command-line-argument -Wl,-z,defs -Wl,-soname,libdsh_python_job.so \
   -I"$WORK/cpython/dest/usr/local/include/python3.12" \
   -o "$LIBS/libdsh_python_job.so" "$NATIVE_TOOLS"/{python_job,python_job_policy,python_ncp,workspace_snapshot}.c \
-  -L"$LIBS" -lpython3.12
+  -L"$LIBS" -lpython3.12 -ldl
 "$LLVM/llvm-nm" --dynamic --defined-only "$LIBS/libdsh_python_job.so" | grep ' DshRunPythonJob$' >/dev/null
 "$LLVM/llvm-nm" --dynamic --defined-only "$LIBS/libdsh_python_job.so" | grep ' DshIsolatedPythonMain$' >/dev/null
 for lib in libpython3.12.so libdsh_python_job.so libz.so libssl.so.3 libcrypto.so.3 libsqlite3.so libbz2.so liblzma.so.5; do

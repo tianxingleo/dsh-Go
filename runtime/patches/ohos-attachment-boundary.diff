@@ -1,0 +1,12 @@
+# dsh-go: the native host supplies the private home. Keep the attachment
+# durability walk inside it instead of opening HarmonyOS sandbox ancestors.
+--- a/node_modules/@deepseek-ai/dsh-attachment-local/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-attachment-local/lib/index.js
+@@ -479,4 +479,6 @@
+ 		const directRoot = globalThis[Symbol.for("dsh.go.direct")]?.root;
+ 		const boundary = typeof directRoot === "string" && (home === directRoot || home.startsWith(directRoot + "/")) ? directRoot : parse(home).root;
++		const hostHome = process.platform === "openharmony" ? process.env.HOME : void 0;
++		const ohosBoundary = hostHome !== void 0 && home === join(hostHome, ".dsh") ? hostHome : void 0;
+-		await ensureDurableDirectory(home, boundary);
++		await ensureDurableDirectory(home, ohosBoundary ?? boundary);
+ 		durableHomes.add(home);

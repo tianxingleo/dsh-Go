@@ -5,6 +5,7 @@ import email.parser
 import fcntl
 import gzip
 import hashlib
+import io
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -12,6 +13,7 @@ import re
 import shutil
 import ssl
 import stat
+import sys
 import tarfile
 import tempfile
 import urllib.parse
@@ -47,18 +49,37 @@ def registry_url(kind, url):
     return url
 
 
-def fetch(kind, name, version, filename, ca, proxy):
+def broker_open(kind, url, channel):
+    for _ in range(6):
+        result = channel.request(registry_url(kind, url))
+        status = result['status']
+        if status == 200:
+            return io.BytesIO(result['body'])
+        if status not in (301, 302, 303, 307, 308) or not result['headers'].get('location'):
+            raise ValueError(f'Package registry returned HTTP {status}')
+        url = urllib.parse.urljoin(url, result['headers']['location'])
+    raise ValueError('Too many package registry redirects')
+
+
+def fetch(kind, name, version, filename, ca, proxy, channel=None):
     class RegistryRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, request, fp, code, msg, headers, newurl):
             return super().redirect_request(request, fp, code, msg, headers, registry_url(kind, newurl))
 
-    tls = ssl.create_default_context(cafile=ca)
-    opener = urllib.request.build_opener(RegistryRedirect(), urllib.request.ProxyHandler({'https': proxy} if proxy else {}),
-                                         urllib.request.HTTPSHandler(context=tls))
+    if channel is None:
+        tls = ssl.create_default_context(cafile=ca)
+        opener = urllib.request.build_opener(RegistryRedirect(),
+            urllib.request.ProxyHandler({'https': proxy} if proxy else {}), urllib.request.HTTPSHandler(context=tls))
+
+    def open_url(url):
+        if channel is not None:
+            return broker_open(kind, url, channel)
+        return opener.open(registry_url(kind, url), timeout=30)
+
     slug = urllib.parse.quote(name, safe='')
     release = urllib.parse.quote(version, safe='')
     url = f'https://pypi.org/pypi/{slug}/{release}/json' if kind == 'python' else f'https://registry.npmjs.org/{slug}/{release}'
-    with opener.open(registry_url(kind, url), timeout=30) as response:
+    with open_url(url) as response:
         metadata = response.read(8 * 1024 * 1024 + 1)
     if len(metadata) > 8 * 1024 * 1024:
         raise ValueError('Registry metadata is too large')
@@ -70,7 +91,7 @@ def fetch(kind, name, version, filename, ca, proxy):
         url = matches[0]
     else:
         url = record['dist']['tarball']
-    return opener.open(registry_url(kind, url), timeout=30)
+    return open_url(url)
 
 
 def member_path(name):
@@ -193,13 +214,17 @@ def activate(slot, values):
             pending.unlink(missing_ok=True)
 
 
-def selection(slot):
+def generation_exists(slot, value):
+    return value is not None and not (slot / value).is_symlink() and (slot / value).is_dir()
+
+
+def selection(slot, *, recover=False):
     try:
         record = json.loads((slot / 'selection.json').read_bytes())
     except FileNotFoundError:
         return {'schema': 1, 'current': None, 'previous': None}
     if record.get('schema') != 1 or any(value is not None and (not isinstance(value, str)
-            or not re.fullmatch('[a-f0-9]{64}', value) or not (slot / value).is_dir())
+            or not re.fullmatch('[a-f0-9]{64}', value) or (not recover and not generation_exists(slot, value)))
             for value in (record['current'], record['previous'])):
         raise ValueError('Package selection is damaged')
     return record
@@ -247,17 +272,52 @@ def rollback(root, kind, name):
     slot = root / 'packages' / 'v1' / kind / package_name(kind, name).replace('/', '%2f')
     with (slot / '.lock').open('ab') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        record = selection(slot)
-        if not record['previous']:
+        record = selection(slot, recover=True)
+        if not generation_exists(slot, record['previous']):
             raise ValueError('No previous package version to restore')
-        record['current'], record['previous'] = record['previous'], record['current']
+        displaced = record['current'] if generation_exists(slot, record['current']) else None
+        record['current'], record['previous'] = record['previous'], displaced
         activate(slot, record)
         return slot / record['current']
 
 
+def mount_python_packages(root):
+    packages = root / 'packages' / 'v1' / 'python'
+    if not packages.is_dir():
+        return
+    for slot in sorted(packages.iterdir()):
+        if not slot.is_dir() or slot.is_symlink():
+            continue
+        current = selection(slot)['current']
+        if current is not None:
+            # Shipped standard modules and extensions keep precedence. Do not
+            # process .pth files or import package code during initialization.
+            sys.path.append(str(slot / current))
+
+
+def export_npm(name):
+    slot = Path(__file__).resolve().parent / '.dsh-packages' / 'packages' / 'v1' / 'npm' / name.replace('/', '%2f')
+    current = selection(slot)['current']
+    if current is None:
+        raise ValueError('No active npm package to export')
+    target = Path('node_modules').joinpath(*name.split('/'))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.mkdir()
+    # The isolated workspace is discarded if copying fails.
+    package = slot / current
+    for directory, folders, files in os.walk(package):
+        source = Path(directory)
+        output = target / source.relative_to(package)
+        for folder in folders:
+            (output / folder).mkdir()
+        for file in files:
+            shutil.copyfile(source / file, output / file)
+    return target
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--root', type=Path, required=True, help='Private package store owned by the runtime')
+    parser.add_argument('--root', type=Path, help='Private package store owned by the runtime')
     parser.add_argument('kind', choices=REGISTRIES)
     parser.add_argument('name')
     action = parser.add_subparsers(dest='action', required=True)
@@ -269,17 +329,36 @@ def main():
     install_parser.add_argument('--ca')
     install_parser.add_argument('--proxy')
     action.add_parser('rollback')
+    action.add_parser('export')
     args = parser.parse_args()
     name = package_name(args.kind, args.name)
+    if args.action == 'export':
+        if args.kind != 'npm' or args.root:
+            parser.error('Export reads the active npm package into node_modules')
+        print(export_npm(name))
+        return
+    if args.root is None:
+        parser.error('Install and rollback require --root')
     if args.action == 'rollback':
         print(rollback(args.root, args.kind, name))
         return
     if args.kind == 'python' and not args.archive and not args.wheel:
         parser.error('An online Python install needs --wheel')
-    source = (args.archive.open('rb') if args.archive else
-              fetch(args.kind, name, args.version, args.wheel, args.ca, args.proxy))
-    with source:
-        print(install(args.root, args.kind, name, args.version, args.sha256, source))
+    descriptor = os.environ.get('DSH_NATIVE_HTTPS_FD')
+    channel = None
+    if descriptor is not None and not args.archive:
+        if args.ca or args.proxy:
+            parser.error('The approved job channel owns TLS and proxy configuration')
+        from tool_network import NativeHttpsChannel
+        channel = NativeHttpsChannel(int(descriptor))
+    try:
+        source = (args.archive.open('rb') if args.archive else
+                  fetch(args.kind, name, args.version, args.wheel, args.ca, args.proxy, channel))
+        with source:
+            print(install(args.root, args.kind, name, args.version, args.sha256, source))
+    finally:
+        if channel is not None:
+            channel.close()
 
 
 if __name__ == '__main__':

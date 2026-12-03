@@ -23,14 +23,15 @@ export function createLinuxForwardClient(port) {
   port.once('close', close);
   const command = name => async (args, ctx) => {
     ctx.signal?.throwIfAborted();
-    const argv = name === 'linux' ? args : [name, ...args];
+    const guestOnly = name === 'linux';
+    const argv = guestOnly ? args : [name, ...args];
     if (!argv.length) return { stdout: '', stderr: 'usage: linux <command> [argument...]\n', exitCode: 2 };
     const id = ++sequence, result = Promise.withResolvers();
     pending.set(id, result);
     const abort = () => port.postMessage({ type: cancelType, id });
     ctx.signal?.addEventListener('abort', abort, { once: true });
     try {
-      port.postMessage({ type: runType, id, argv, cwd: ctx.cwd, env: Object.fromEntries(ctx.env),
+      port.postMessage({ type: runType, id, argv, guestOnly, cwd: ctx.cwd, env: Object.fromEntries(ctx.env),
         stdin: Buffer.from(ctx.stdin, 'latin1') });
       const reply = await result.promise;
       ctx.signal?.throwIfAborted();
@@ -58,9 +59,9 @@ export function createLinuxForwardServer({ linux, workspaceRoot, mode, policy = 
     handle(message) {
       if (message?.type === cancelType) { jobs.get(message.id)?.abort(); return true; }
       if (message?.type !== runType) return next?.handle(message) ?? false;
-      const { id, argv, cwd, env, stdin } = message, controller = new AbortController();
+      const { id, argv, guestOnly, cwd, env, stdin } = message, controller = new AbortController();
       if (stopped) controller.abort();
-      const work = linux.forward({ argv, cwd, env, stdin: bytes(stdin), policy, signal: controller.signal })
+      const work = linux.forward({ argv, guestOnly, cwd, env, stdin: bytes(stdin), policy, signal: controller.signal })
         .then(result => send({ type: resultType, id, ...result }), () => send({
           type: resultType, id, stdout: Buffer.alloc(0),
           stderr: Buffer.from('ERR_OHOS_COMMAND_FORWARD: 命令转交失败\n'), exitCode: 126,

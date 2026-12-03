@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
+import { PassThrough } from 'node:stream';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import OhSubprocessRuntime from '../../ohos/process/index.mjs';
@@ -61,15 +62,9 @@ const execute = async (owner, command, args = {}) => (await ctx.tools.execute({
 test('真实tool-bash展示同源命令清单及现有sandbox审批参数', async () => {
   const tool = ctx.tools.get('bash');
   assert.equal(ctx.shell.sandboxMode, 'read-only');
-  assert.match(tool.description, /鸿蒙本机使用虚拟 shell/);
-  assert.match(tool.description, /rg/);
-  assert.match(tool.description, /只支持批量 stdin/);
+  assert.match(tool.description, /Prefer approved HarmonyOS native tools/);
+  assert.match(tool.description, /Each outer statement emits output on completion/);
   assert.equal(ctx.subprocess.capabilities.streamingOutput, true);
-  assert.match(tool.description, /外层语句完成后交付输出/);
-  assert.match(tool.description, /单个命令、管道和复合语句内部仍有缓冲/);
-  assert.match(tool.description, /命令执行计数上限为 100000/);
-  assert.match(tool.description, /退出码 126/);
-  assert.match(tool.description, /已经完成的写入不会回滚/);
   assert.ok(tool.parameters.properties.sandbox_permissions);
 });
 
@@ -140,6 +135,49 @@ test('workspace-write按调用Session根收窄，不能沿内部符号链接写�
     assert.notEqual(denied.value.exitCode, 0, JSON.stringify(denied));
   }
   assert.equal(await readFile(join(b, 'secret'), 'utf8'), 'unchanged');
+});
+
+test('danger-full-access Bash uses the native backend with only the current workspace', async t => {
+  const workspaceRoot = join(work, 'full-access-workspace');
+  await mkdir(workspaceRoot);
+  const owner = agent(workspaceRoot);
+  owner.session.append('sandbox/mode', { mode: 'danger-full-access' });
+
+  const backend = ctx.subprocess.backend;
+  const original = backend.iec;
+  const routed = [];
+  backend.iec = {
+    commands: ['python3', 'iec'],
+    capabilities: { confinement: ['read-only', 'workspace-write'] },
+    supports: name => ['python3', 'iec'].includes(name),
+    prepare(argv, policy) { routed.push({ argv, policy }); return argv; },
+    spawn({ argv, cwd }) {
+      assert.equal(cwd, workspaceRoot);
+      const stdin = new PassThrough(), stdout = new PassThrough(), stderr = new PassThrough();
+      stdin.resume();
+      const done = new Promise(resolve => setImmediate(() => {
+        stdout.end(Buffer.from(`native:${argv[0]}\n`));
+        stderr.end();
+        resolve({ exitCode: 0, signal: null });
+      }));
+      return { stdin, stdout, stderr, done };
+    },
+    async dispose() {},
+  };
+  t.after(() => { backend.iec = original; });
+
+  const result = await execute(owner, "python3 --version; iec -c 'echo sandbox'");
+  assert.equal(result.isError, false, JSON.stringify(result));
+  assert.equal(result.value.exitCode, 0, result.value.stderr.text);
+  assert.equal(result.value.stdout.text, 'native:python3\nnative:iec\n');
+  assert.equal(result.value.sandbox.mode, 'workspace-write');
+  assert.equal(ctx.sandboxPolicy.resolve({ session: owner.session }).mode, 'danger-full-access');
+  assert.deepEqual(routed.map(({ argv, policy }) => [argv[0], policy.mode, policy.workspaceRoot]),
+    [['python3', 'workspace-write', workspaceRoot], ['iec', 'workspace-write', workspaceRoot]]);
+  const denied = await execute(owner, 'echo forbidden > ../full-access-escape');
+  assert.equal(denied.value.sandbox.denied, true);
+  assert.equal(await exists(join(work, 'full-access-escape')), false);
+  assert.equal(ctx.subprocess.linux.status().attemptId, null);
 });
 
 test('已批准danger-full-access仍不能越过启动授权的宿主目录', async () => {

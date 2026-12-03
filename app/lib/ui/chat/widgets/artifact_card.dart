@@ -203,8 +203,23 @@ class _ArtifactTileState extends ConsumerState<ArtifactTile> {
 
   void _tap() {
     final files = ref.read(artifactFilesProvider);
-    if (artifactPreviewable(_artifact, officeToPdf: files.canConvertOffice)) {
-      unawaited(openPreview(context, ArtifactPreviewPage(sessionId: widget.sessionId, artifact: _artifact)));
+    final os = ref.read(operatingSystemProvider);
+    if (artifactPreviewable(_artifact, officeToPdf: files.canConvertOffice, operatingSystem: os)) {
+      if (os == 'ohos') {
+        unawaited(
+          _run(_Busy.opening, (_) async {
+            await openArtifactPreview(
+              context,
+              sessionId: widget.sessionId,
+              artifact: _artifact,
+              onProgress: _onProgress,
+            );
+            return null;
+          }),
+        );
+      } else {
+        unawaited(openPreview(context, ArtifactPreviewPage(sessionId: widget.sessionId, artifact: _artifact)));
+      }
     } else {
       _open();
     }
@@ -263,6 +278,7 @@ class _ArtifactTileState extends ConsumerState<ArtifactTile> {
     final artifact = _artifact;
     final busy = _busy != null;
     final office = ref.watch(artifactFilesProvider.select((files) => files.canConvertOffice));
+    final os = ref.watch(operatingSystemProvider);
     final noteColor = _failed
         ? dsh.danger
         : _note != null
@@ -272,7 +288,9 @@ class _ArtifactTileState extends ConsumerState<ArtifactTile> {
     return Semantics(
       button: true,
       label: l10n.chatArtifactSemantics(artifact.name, artifact.description ?? artifact.typeLabel),
-      hint: artifactPreviewable(artifact, officeToPdf: office) ? l10n.chatPreview : l10n.chatOpenInPhoneApp,
+      hint: artifactPreviewable(artifact, officeToPdf: office, operatingSystem: os)
+          ? l10n.chatPreview
+          : l10n.chatOpenInPhoneApp,
       child: InkWell(
         onTap: busy ? null : _tap,
         onLongPress: busy ? null : _menu,
@@ -524,7 +542,8 @@ Future<ArtifactAction?> showArtifactMenu(
   bool officeToPdf = false,
 }) {
   final l10n = context.l10n;
-  final harmony = ProviderScope.containerOf(context, listen: false).read(operatingSystemProvider) == 'ohos';
+  final os = ProviderScope.containerOf(context, listen: false).read(operatingSystemProvider);
+  final harmony = os == 'ohos';
   // HarmonyOS has no /sdcard: a path that reads like one isn't in this phone's Downloads.
   // A turn snapshot can differ from the current file at its original path.
   final inDownloads = !harmony && !artifact.snapshotImage && artifact.inPhoneDownloads;
@@ -536,7 +555,8 @@ Future<ArtifactAction?> showArtifactMenu(
       final theme = Theme.of(sheet);
       final dsh = DshColors.of(sheet);
       final actions = [
-        if (canFetch && artifactPreviewable(artifact, officeToPdf: officeToPdf)) ArtifactAction.preview,
+        if (canFetch && artifactPreviewable(artifact, officeToPdf: officeToPdf, operatingSystem: os))
+          ArtifactAction.preview,
         if (canFetch) ...[ArtifactAction.open, ArtifactAction.openWith, ArtifactAction.share],
         if (canFetch && !inDownloads) ArtifactAction.save,
         ArtifactAction.copyPath,

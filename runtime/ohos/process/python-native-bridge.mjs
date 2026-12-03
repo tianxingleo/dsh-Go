@@ -1,8 +1,8 @@
 import { closeSync } from 'node:fs';
 import { Socket } from 'node:net';
 import { posix } from 'node:path';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
+import { Readable, Transform } from 'node:stream';
+import { finished, pipeline } from 'node:stream/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { serveNativeToolBroker } from '../net/native-tool-broker.mjs';
 import { exportGrantedWorkspace, receiveWorkspaceOutputs } from './files/native-workspace-snapshot.mjs';
@@ -15,7 +15,7 @@ const fields = Object.freeze({
   https: [true, true], assets: [false, true], result: [true, false],
 });
 
-function encodeManifest({ pythonHome, modulePaths, scratch, relative, mode, argv, env }) {
+function encodeManifest({ pythonHome, modulePaths, scratch, relative, mode, argv, env, shell }) {
   const environment = Object.entries(env ?? {}).flatMap(([key, value]) => {
     if (value === undefined) return [];
     if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(key) || /^LD_|^DSH_NATIVE_/.test(key)) {
@@ -27,7 +27,7 @@ function encodeManifest({ pythonHome, modulePaths, scratch, relative, mode, argv
   if (groups.some((items, index) => items.length > [16, 512, 128][index])) {
     throw failure('ERR_OHOS_PYTHON_ARGUMENT', 'Python 作业参数数量超过上限');
   }
-  const values = ['dsh-python-job-2', pythonHome, scratch, relative, mode,
+  const values = [shell ? 'dsh-iec-job-1' : 'dsh-python-job-2', pythonHome, scratch, relative, mode,
     ...groups.flatMap(items => [String(items.length), ...items])];
   if (values.some(value => typeof value !== 'string' || value.includes('\0'))) {
     throw failure('ERR_OHOS_PYTHON_ARGUMENT', 'Python 作业参数必须为不含空字节的字符串');
@@ -42,7 +42,7 @@ function openSockets(descriptors) {
   try {
     for (const [name, [readable, writable]] of Object.entries(fields)) {
       if (['https', 'assets', 'result'].includes(name) && descriptors[name] === undefined) continue;
-      const stream = new Socket({ fd: descriptors[name], readable, writable });
+      const stream = new Socket({ fd: descriptors[name], readable, writable, allowHalfOpen: name === 'https' });
       stream.on('error', () => {});
       sockets[name] = stream;
     }
@@ -61,13 +61,38 @@ async function watchExit(binding, descriptor, signal) {
   while (!binding.exited(descriptor)) await delay(40, null, { signal });
 }
 
+async function relaySsh(channel, remote) {
+  const through = () => {
+    let total = 0;
+    const counter = new Transform({ transform(bytes, _encoding, callback) {
+      total += bytes.length;
+      if (total > 64 * 1024 * 1024) callback(failure('ERR_OHOS_NATIVE_NETWORK_LIMIT', 'SSH 作业传输超过 64 MiB'));
+      else callback(null, bytes);
+    } });
+    counter.once('error', error => { channel.destroy(error); remote.destroy(error); });
+    return counter;
+  };
+  const upstream = through(), downstream = through();
+  const done = Promise.all([finished(channel, { cleanup: true }), finished(remote, { cleanup: true })]);
+  try {
+    remote.pipe(downstream).pipe(channel);
+    channel.pipe(upstream).pipe(remote);
+    await done;
+  } finally {
+    upstream.destroy();
+    downstream.destroy();
+    remote.destroy();
+    channel.destroy();
+  }
+}
+
 function launch(binding, descriptors, configBytes, snapshot, assets, output, signal, broker, connect, closeProcess) {
   const sockets = connect(descriptors);
   const { stdin, stdout, stderr, control } = sockets;
   const ready = Promise.withResolvers();
   const transfer = new AbortController();
   const wait = new AbortController();
-  let closed = false, retired = false, stopped = false, stopDeadline, reapDeadline, hardFailure, transferFailure;
+  let closed = false, retired = false, stopped = false, reapDeadline, hardFailure, transferFailure;
   const terminate = () => {
     if (closed || stopped) return;
     stopped = true;
@@ -77,18 +102,12 @@ function launch(binding, descriptors, configBytes, snapshot, assets, output, sig
     sockets.result?.destroy();
     if (retired) return;
     control.end('K');
-    stopDeadline = setTimeout(() => {
-      let fallbackFailure;
-      try {
-        const status = binding.forceKill(descriptors.pidfd);
-        if (status) fallbackFailure = failure('ERR_OHOS_PYTHON_STOP', `鸿蒙未确认终止 Python 作业 (${status})`);
-      } catch (error) { fallbackFailure = error; }
-      reapDeadline = setTimeout(() => {
-        hardFailure = fallbackFailure ?? failure('ERR_OHOS_PYTHON_REAP', '鸿蒙未在期限内确认 Python 作业退出');
-        wait.abort(hardFailure);
-        control.destroy(hardFailure);
-      }, 3000);
-    }, 1000);
+    // Killing the supervisor can orphan a descendant outside App ownership.
+    reapDeadline = setTimeout(() => {
+      hardFailure = failure('ERR_OHOS_PYTHON_REAP', '鸿蒙未在期限内确认原生作业退出');
+      wait.abort(hardFailure);
+      control.destroy(hardFailure);
+    }, 4000);
   };
   const abort = () => terminate();
   signal.addEventListener('abort', abort, { once: true });
@@ -128,8 +147,9 @@ function launch(binding, descriptors, configBytes, snapshot, assets, output, sig
     pipeline(Readable.from(snapshot(transfer.signal)), sockets.workspace, { signal: transfer.signal }),
   ];
   if (assets) pump.push(pipeline(assets(transfer.signal), sockets.assets, { signal: transfer.signal }));
-  if (broker) pump.push(serveNativeToolBroker(sockets.https, broker));
-  const received = output && receiveWorkspaceOutputs(sockets.result, output.inventory);
+  if (broker) pump.push(broker.ssh
+    ? relaySsh(sockets.https, broker.ssh) : serveNativeToolBroker(sockets.https, broker));
+  const received = output && receiveWorkspaceOutputs(sockets.result, output.inventory, { complete: output.complete });
   received?.catch(error => {
     if (!stopped) { transferFailure ??= error; terminate(); }
   });
@@ -150,7 +170,6 @@ function launch(binding, descriptors, configBytes, snapshot, assets, output, sig
   exited.catch(() => terminate());
   const done = Promise.allSettled([completion, exited]).then(async ([state, reaped]) => {
     retired = true;
-    clearTimeout(stopDeadline);
     clearTimeout(reapDeadline);
     broker?.close();
     sockets.https?.destroy();
@@ -168,7 +187,6 @@ function launch(binding, descriptors, configBytes, snapshot, assets, output, sig
   }).finally(() => {
     closed = true;
     transfer.abort();
-    clearTimeout(stopDeadline);
     clearTimeout(reapDeadline);
     clearTimeout(deadline);
     signal.removeEventListener('abort', abort);
@@ -182,16 +200,18 @@ function launch(binding, descriptors, configBytes, snapshot, assets, output, sig
 
 /** The App owner supplies immutable, verified runtime paths and the native ABI. */
 export function createNativePythonBridge({ binding, pythonHome, modulePaths, scratch, assets, publish,
-    snapshot = exportGrantedWorkspace },
+    snapshot = exportGrantedWorkspace, shellCommands, packageJob, jobAssets },
     { connect = openSockets, closeProcess = closeSync } = {}) {
   if (!binding.supported()) return;
   let unreaped;
   const confinement = Object.freeze(publish ? ['read-only', 'workspace-write'] : ['read-only']);
+  const shell = shellCommands !== undefined;
   const accepts = (policy, argv) => confinement.includes(policy?.mode)
     && /^\/workspaces\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(policy.workspaceRoot)
+    && (!shell || policy.nativeNetworkApproval === undefined)
     && !(argv?.[1] === '-m' && argv?.[2] === 'pip');
   return {
-    contract: 'dsh-iec-1', commands: ['python3'], confinement,
+    contract: 'dsh-iec-1', commands: shellCommands ?? ['python3'], confinement,
     accepts,
     async start({ argv, cwd, env, policy, signal, network }) {
       signal.throwIfAborted();
@@ -202,11 +222,17 @@ export function createNativePythonBridge({ binding, pythonHome, modulePaths, scr
           || !posix.isAbsolute(cwd) || relative === '..' || relative.startsWith('../') || posix.isAbsolute(relative)) {
         throw failure('ERR_OHOS_BACKEND_CONFINEMENT', '原生 Python 工作目录必须属于本次授权工作区');
       }
+      const pkg = packageJob?.(argv, policy, network);
       const writable = policy.mode === 'workspace-write';
-      const manifest = encodeManifest({ pythonHome, modulePaths, scratch, relative, mode: policy.mode, argv, env });
-      const output = writable ? { inventory: new Map(), publish: (files, active) => publish(files, policy, active) } : undefined;
-      const session = launch(binding, binding.startPython(!!network, !!assets, writable), manifest,
-        active => snapshot(root, active, policy.nativeWorkspaceGrant, output?.inventory), assets, output,
+      const jobArgv = pkg?.argv ?? argv;
+      const manifest = encodeManifest({ pythonHome, modulePaths, scratch, relative: pkg ? '' : relative,
+        mode: policy.mode, argv: jobArgv, env, shell });
+      const output = writable ? { inventory: new Map(), complete: !!pkg,
+        publish: pkg?.publish ?? ((files, active) => publish(files, policy, active)) } : undefined;
+      const assetSource = assets && (pkg ? assets : jobAssets?.(policy) ?? assets);
+      const workspace = pkg?.snapshot ?? (active => snapshot(root, active, policy.nativeWorkspaceGrant, output?.inventory));
+      const session = launch(binding, binding.startPython(!!network, !!assetSource, writable), manifest,
+        workspace, assetSource, output,
         signal, network, connect, closeProcess);
       session.done.catch(error => {
         if (['ERR_OHOS_PYTHON_STOP', 'ERR_OHOS_PYTHON_REAP', 'ERR_OHOS_PYTHON_WAIT'].includes(error.code)) unreaped ??= error;

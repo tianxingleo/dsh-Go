@@ -3,12 +3,15 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
+import shutil
 import socket
 import struct
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 
@@ -102,6 +105,24 @@ class InstallTests(unittest.TestCase):
                 self.install(root, 'npm', '@test/example', '1.0.0', npm(link))
             self.assertEqual(MODULE.selection(generation.parent)['current'], generation.name)
 
+    def test_export_npm_copies_nested_files_without_chmod(self):
+        previous = Path.cwd()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            generation = self.install(root / '.dsh-packages', 'npm', '@test/example', '1.0.0', npm())
+            (generation / 'lib').mkdir()
+            (generation / 'lib/helper.js').write_bytes(b'export default 7;')
+            try:
+                os.chdir(root)
+                with (
+                    patch.object(MODULE, '__file__', str(root / 'install_pure.py')),
+                    patch.object(os, 'chmod', side_effect=PermissionError()),
+                ):
+                    exported = MODULE.export_npm('@test/example')
+                self.assertEqual((exported / 'lib/helper.js').read_bytes(), b'export default 7;')
+            finally:
+                os.chdir(previous)
+
     def test_registry_rejects_other_origins(self):
         for url in ('http://pypi.org', 'https://pypi.org.invalid', 'https://pypi.org@invalid',
                     'https://user@pypi.org', 'https://pypi.org:123'):
@@ -109,6 +130,37 @@ class InstallTests(unittest.TestCase):
                 MODULE.registry_url('python', url)
         self.assertEqual(MODULE.registry_url('python', 'https://files.pythonhosted.org/path'),
                          'https://files.pythonhosted.org/path')
+
+    def test_package_fetch_uses_the_approved_channel_for_metadata_and_redirects(self):
+        data = wheel('1.0')
+        filename = 'example-1.0-py3-none-any.whl'
+        first = 'https://pypi.org/pypi/example/1.0/json'
+        package = 'https://files.pythonhosted.org/download'
+        seen = []
+
+        class Channel:
+            def request(self, url):
+                seen.append(url)
+                if url == first:
+                    return {'status': 200, 'headers': {}, 'body': json.dumps({'urls': [
+                        {'url': package, 'filename': filename, 'packagetype': 'bdist_wheel'},
+                    ]}).encode()}
+                if url == package:
+                    return {'status': 302, 'headers': {'location': '/archive'}}
+                return {'status': 200, 'headers': {}, 'body': data}
+
+        with MODULE.fetch('python', 'example', '1.0', filename, None, None, Channel()) as archive:
+            self.assertEqual(archive.read(), data)
+        self.assertEqual(seen, [first, package, 'https://files.pythonhosted.org/archive'])
+
+        class UnapprovedRedirect(Channel):
+            def request(self, url):
+                if url == package:
+                    return {'status': 302, 'headers': {'location': 'https://other.example.invalid/archive'}}
+                return super().request(url)
+
+        with self.assertRaisesRegex(ValueError, 'Unexpected package registry URL'):
+            MODULE.fetch('python', 'example', '1.0', filename, None, None, UnapprovedRedirect())
 
     def test_concurrent_updates_publish_two_complete_generations(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -121,6 +173,16 @@ class InstallTests(unittest.TestCase):
             self.assertEqual({selection['current'], selection['previous']}, {first.name, second.name})
             self.assertEqual((first / 'example.py').read_text(), "VERSION = '1.0'")
             self.assertEqual((second / 'example.py').read_text(), "VERSION = '2.0'")
+
+    def test_rollback_recovers_when_the_active_generation_disappears(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first = self.install(root, 'python', 'example', '1.0', wheel('1.0'))
+            second = self.install(root, 'python', 'example', '2.0', wheel('2.0'))
+            shutil.rmtree(second)
+            self.assertEqual(MODULE.rollback(root, 'python', 'example'), first)
+            record = MODULE.selection(first.parent)
+            self.assertEqual(record, {'schema': 1, 'current': first.name, 'previous': None})
 
     def test_composition_matches_the_bundle_receipt(self):
         with tempfile.TemporaryDirectory() as directory:

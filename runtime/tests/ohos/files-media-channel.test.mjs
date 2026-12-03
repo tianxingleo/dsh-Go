@@ -8,7 +8,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 import vm from 'node:vm';
 import { shareFixture, until as shareUntil } from './hms-share-fixture.mjs';
@@ -35,7 +35,16 @@ const deferred = () => { let resolve; const promise = new Promise(r => { resolve
 
 async function fixture(t, options = {}) {
   const root = await fsp.mkdtemp(join(tmpdir(), 'dsh-files-'));
-  const context = { filesDir: join(root, 'files'), cacheDir: join(root, 'cache'), tempDir: join(root, 'temp') };
+  const resourceReads = [];
+  const context = {
+    filesDir: join(root, 'files'), cacheDir: join(root, 'cache'), tempDir: join(root, 'temp'),
+    resourceManager: {
+      async getRawFileContent(name) {
+        resourceReads.push(name);
+        return options.viewerBytes;
+      },
+    },
+  };
   const paths = new RuntimePaths(context.filesDir);
   const workspace = paths.workspace;
   for (const path of [workspace, context.cacheDir, context.tempDir, join(root, 'selected'), join(root, 'album')]) {
@@ -124,7 +133,11 @@ async function fixture(t, options = {}) {
         generateRandomUUID: randomUUID,
         TextEncoder: class { encodeInto(text) { return new TextEncoder().encode(text); } },
       } };
-      if (name === '@ohos.hilog') return { default: { warn: (...args) => warnings.push(args) } };
+      if (name === '@kit.PreviewKit') return { filePreview: {
+        async canPreview() { return options.openPreview != null; },
+        async openPreview(_context, info) { await options.openPreview(info); },
+      } };
+      if (name === '@ohos.hilog') return { default: { info() {}, warn: (...args) => warnings.push(args) } };
       if (name === '../runtime/NativeHost') return { async loadNativeHost() {
         if (options.beforeNativeLoad) await options.beforeNativeLoad();
         return { openUserFile(root, relative) {
@@ -166,7 +179,7 @@ async function fixture(t, options = {}) {
     });
   });
   return { root, context, workspace, paths, plugin, binding, engine, call, channels, fds, opened, starts, dialogs, photos, warnings, documentOpened, photoOpened,
-    destination, imageDestination, get releases() { return releases; },
+    destination, imageDestination, resourceReads, get releases() { return releases; },
     async file(name = '中文 空格.txt', bytes = 'hello') { const path = join(workspace, name); await fsp.mkdir(resolve(path, '..'), { recursive: true }); await fsp.writeFile(path, bytes); return path; },
     async cacheFiles() { return await fsp.readdir(context.cacheDir, { recursive: true }); },
   };
@@ -195,6 +208,26 @@ test('snapshot uses real descriptors, bounded chunks and partial reads/writes wi
   assert.deepEqual(await fsp.readFile(result.value), bytes);
   assert.equal(f.fds.size, 0);
   assert(!(await f.cacheFiles()).some(name => name.endsWith('.tmp')));
+});
+
+test('system preview receives an intact copy and the decline path stays in the app', async t => {
+  const bytes = Buffer.from(Array.from({ length: 300005 }, (_, i) => i % 251));
+  const mime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  const f = await fixture(t, { async openPreview(info) {
+    assert.equal(info.mimeType, mime);
+    assert.equal(info.title, '报告.docx');
+    assert.deepEqual(await fsp.readFile(fileURLToPath(info.uri)), bytes);
+  } });
+  const path = await f.file('报告.docx', bytes);
+  assert.deepEqual(await f.call('dsh/files', 'preview', { path, mime }), { value: true });
+  assert.equal(f.starts.length, 0);
+
+  const local = await fixture(t, { viewerBytes: bytes });
+  const localPath = await local.file('报告.docx', bytes);
+  assert.deepEqual(await local.call('dsh/files', 'preview', { path: localPath, mime }), { value: false });
+  assert.deepEqual(await local.call('dsh/files', 'documentViewer'), { value: bytes });
+  assert.deepEqual(local.resourceReads, ['dsh-document-viewer.zip']);
+  assert.equal(local.starts.length, 0);
 });
 
 test('real native opener rejects symlink escape and traversal; an already opened source survives path replacement', async t => {

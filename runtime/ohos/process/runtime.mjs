@@ -277,7 +277,8 @@ export class VirtualSubprocessRuntime {
             workerEnv.DSH_GO_OHOS_SIM_PLATFORM = process.env.DSH_GO_OHOS_SIM_PLATFORM;
           }
           const nodeTask = name === 'node';
-          const linux = this.#linux(policy);
+          const scoped = grant ? { ...policy, nativeWorkspaceGrant: { id: grant.id, generation: grant.generation } } : policy;
+          const linux = this.#linux(scoped);
           if (grant && (nodeTask || name === 'git')) throw Object.assign(new Error(
             'ERR_WORKSPACE_SCOPE_UNSUPPORTED: Node 脚本与 owned-git 尚未接入目录租约'), { code: 'ERR_WORKSPACE_SCOPE_UNSUPPORTED' });
           let worker;
@@ -307,16 +308,21 @@ export class VirtualSubprocessRuntime {
               onFailure: error => { state.providerFailure ??= error; handle.terminate(); },
             });
             if (!grant && linux) state.resources = createLinuxForwardServer({ linux, send, next: state.resources,
-              workspaceRoot: policy?.workspaceRoot ?? cwd, mode: policy?.mode ?? 'workspace-write' });
+              policy: scoped ?? { workspaceRoot: cwd, mode: 'workspace-write' } });
             const python = grant && this.#nativePython();
-            const nativeCommands = python?.commands?.filter(name => python.accepts(policy, [name])) ?? [];
+            const pythonCommands = python?.commands?.filter(name => python.accepts(policy, [name])) ?? [];
+            const nativeCommands = grant ? [...new Set([...pythonCommands, ...linux?.commands ?? []])] : [];
             if (nativeCommands.length) {
               // Shell bootstrap exports may include engine/plugin values. The
               // native command only receives assignments made by this script.
-              const forward = async forwarded => python.forward({ ...forwarded,
-                env: Object.fromEntries(Object.entries(forwarded.env).filter(([key, value]) => env[key] !== value)) });
+              const forward = async forwarded => {
+                const request = { ...forwarded,
+                  env: Object.fromEntries(Object.entries(forwarded.env).filter(([key, value]) => env[key] !== value)) };
+                return !forwarded.guestOnly && pythonCommands.includes(forwarded.argv[0])
+                  ? python.forward(request) : linux.forward(request);
+              };
               state.resources = createLinuxForwardServer({ linux: { forward }, send, next: state.resources,
-                policy: { ...policy, nativeWorkspaceGrant: { id: grant.id, generation: grant.generation } } });
+                policy: scoped });
             }
             if (grant) state.workspace = borrowProcessGrantAuthority().issue([grant], {
               readOnly: policy.mode === 'read-only', workspaceRoot: policy.workspaceRoot,

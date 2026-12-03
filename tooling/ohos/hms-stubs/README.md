@@ -10,4 +10,6 @@
 
 `api/` 是非官方接口边界，`kits/` 和 `kit_configs/` 仅使公开 Kit 解析器能定位它们。完整来源和仍未知的七项设备行为，以工作区的 `hms-contracts.md` 为准。
 
+Preview Kit 的最小声明仅包含文件预览用到的 `canPreview` 和单文件 `openPreview`，签名依据[华为官方 API 参考](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/preview-arkts/)。正式 SDK 编译和真机预览仍标记为 `UNCOMPILED_HMS`。
+
 textToSpeech 的最小调用声明依据[华为官方 API 参考](https://developer.huawei.com/consumer/en/doc/harmonyos-references/hms-ai-texttospeech/)，2026-11-15 查阅。未取得原 SDK 头，不将文档声明或本工具的类型检查写成正式 HMS 编译通过；新增系统朗读仍需真实 SDK 和真机核实。

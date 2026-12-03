@@ -7,6 +7,7 @@ import 'dart:io';
 import 'dart:typed_data' show BytesBuilder;
 
 import 'package:dsh_client/dsh_client.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -204,6 +205,17 @@ class ArtifactFiles {
   }) async {
     final conn = connection;
     if (conn == null) throw const ArtifactError('offline');
+    if (conn.isLocal && _operatingSystem == 'ohos' && !artifact.path.startsWith('/')) {
+      final stat = await conn.client.statFile(sessionId, artifact.path);
+      if (!stat.absolutePath.startsWith('/')) throw const ArtifactError('missing');
+      return _materializeCurrent(
+        sessionId,
+        Artifact(path: stat.absolutePath, origin: artifact.origin, turn: artifact.turn),
+        onProgress: onProgress,
+        maxBytes: maxBytes,
+        asked: asked,
+      );
+    }
     // This prefix selects a transport, not authority. The existing Session
     // file service still resolves the path and checks its workspace grant.
     final sessionCopy = conn.isLocal && _operatingSystem == 'ohos' && artifact.path.startsWith('/workspaces/');
@@ -290,8 +302,28 @@ class ArtifactFiles {
     }
   }
 
-  /// Opens [artifact] in the app Android picks for its type ([chooser]: the
-  /// person picks).
+  /// Lets HarmonyOS preview the file before the caller shows its own preview.
+  Future<bool> trySystemPreview(String sessionId, Artifact artifact, {void Function(double?)? onProgress}) async {
+    if (_operatingSystem != 'ohos' || !canFetch) return false;
+    try {
+      return await _fileAction(
+        sessionId,
+        artifact,
+        (file) => channel.preview(file.path, name: artifact.name, mime: artifact.mimeType),
+        onProgress: onProgress,
+      );
+    } catch (error) {
+      final code = switch (error) {
+        PlatformException(:final code) || ArtifactError(:final code) || DshRemoteException(:final code) => code,
+        _ => error.runtimeType,
+      };
+      debugPrint('DshFiles: system preview unavailable ($code)');
+      return false;
+    }
+  }
+
+  /// Opens [artifact] using the platform handler. HarmonyOS tries system
+  /// preview first unless [chooser] requests another app.
   Future<void> open(String sessionId, Artifact artifact, {bool chooser = false, void Function(double?)? onProgress}) =>
       _fileAction(
         sessionId,
