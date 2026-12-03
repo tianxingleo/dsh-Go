@@ -15,6 +15,11 @@ on:
       - 'tooling/ohos/**'
       - '.github/workflows/ohos-compile.yml'
   workflow_dispatch:
+    inputs:
+      rebuild_node:
+        description: Rebuild the pinned HarmonyOS Node library on the temporary build branch
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       source_sha:
@@ -31,7 +36,7 @@ concurrency:
 
 jobs:
   compile:
-    if: github.ref_name != 'ohos/codex-dual-runtime-build'
+    if: inputs.rebuild_node != true
     runs-on: macos-latest
     timeout-minutes: 45
     env:
@@ -170,7 +175,7 @@ jobs:
           retention-days: 14
 
   cross-build:
-    if: github.ref_name == 'ohos/codex-dual-runtime-build'
+    if: github.ref_name == 'ohos/codex-dual-runtime-build' && inputs.rebuild_node == true
     runs-on: ubuntu-26.04
     timeout-minutes: 350
     steps:
