@@ -490,11 +490,7 @@ class _ArtifactPreviewPageState extends ConsumerState<ArtifactPreviewPage> {
     final office = isOfficePath(_artifact.path);
     final convert = office && ref.watch(artifactFilesProvider).canConvertOffice;
     final operatingSystem = ref.watch(operatingSystemProvider);
-    var mode = previewModeOf(
-      _artifact.path,
-      officeToPdf: convert,
-      operatingSystem: operatingSystem,
-    );
+    var mode = previewModeOf(_artifact.path, officeToPdf: convert, operatingSystem: operatingSystem);
     if (mode == PreviewMode.table && _asText) mode = PreviewMode.text;
     if (mode == PreviewMode.workbook && _asPdf) mode = PreviewMode.office;
 

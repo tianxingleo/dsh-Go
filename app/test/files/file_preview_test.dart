@@ -173,20 +173,20 @@ void main() {
     expect(find.text('用其他应用打开'), findsOneWidget);
   });
 
-  testWidgets('HarmonyOS workspace Office file requests system preview', (tester) async {
+  testWidgets('HarmonyOS workspace audio file requests system preview', (tester) async {
     usePhoneView(tester);
-    final ws = sampleWorkspace()..write('报告.docx', '');
+    final ws = sampleWorkspace()..write('录音.mp3', '');
     const files = MethodChannel('dsh/files');
     final messenger = tester.binding.defaultBinaryMessenger;
     final calls = <MethodCall>[];
     messenger.setMockMethodCallHandler(files, (call) async {
       calls.add(call);
-      return call.method == 'resolveGuest' ? '/sandbox/cache/报告.docx' : null;
+      return call.method == 'resolveGuest' ? '/sandbox/cache/录音.mp3' : null;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(files, null));
     await tester.pumpWidget(
       filesApp(
-        FilePreviewPage(sessionId: 's1', path: '${ws.root}/报告.docx'),
+        FilePreviewPage(sessionId: 's1', path: '${ws.root}/录音.mp3'),
         ws,
         overrides: [operatingSystemProvider.overrideWithValue('ohos')],
       ),
@@ -198,9 +198,9 @@ void main() {
     await pumpFrames(tester, 8);
     expect(calls.map((call) => call.method), ['resolveGuest', 'open']);
     expect(calls.last.arguments, {
-      'path': '/sandbox/cache/报告.docx',
-      'name': '报告.docx',
-      'mime': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'path': '/sandbox/cache/录音.mp3',
+      'name': '录音.mp3',
+      'mime': 'audio/mpeg',
       'chooser': false,
     });
   });
