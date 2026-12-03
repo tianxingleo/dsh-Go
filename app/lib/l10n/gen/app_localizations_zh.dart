@@ -11702,6 +11702,106 @@ class L10nZh extends L10n {
   String get linuxTitle => 'Linux 环境';
 
   @override
+  String get qemuTitle => 'Linux 虚拟机管理';
+
+  @override
+  String get qemuBackend => 'Linux 后端';
+
+  @override
+  String get qemuAuto => '自动';
+
+  @override
+  String get qemuDistro => '发行版';
+
+  @override
+  String get qemuCustom => '自定义镜像';
+
+  @override
+  String get qemuJit => 'QEMU 即时编译';
+
+  @override
+  String get qemuCompatibility => '解释器模式';
+
+  @override
+  String get qemuJitPreferred => '优先即时编译';
+
+  @override
+  String get qemuActualMode => '当前运行模式';
+
+  @override
+  String get qemuCpu => 'CPU 核数';
+
+  @override
+  String get qemuMemory => '内存（MiB）';
+
+  @override
+  String get qemuDisk => '用户磁盘容量（GiB）';
+
+  @override
+  String get qemuOnDemand => '命令按需启动虚拟机';
+
+  @override
+  String get qemuShareWorkspace => '允许共享本机工作区';
+
+  @override
+  String get qemuNetwork => '虚拟机网络';
+
+  @override
+  String get qemuOffline => '断网';
+
+  @override
+  String get qemuForwards => '本机 TCP 端口转发';
+
+  @override
+  String get qemuImages => '系统镜像与用户磁盘';
+
+  @override
+  String get qemuImportSystem => '导入系统镜像';
+
+  @override
+  String get qemuImportUser => '恢复用户磁盘';
+
+  @override
+  String get qemuExportSystem => '导出系统镜像';
+
+  @override
+  String get qemuExportUser => '备份用户磁盘';
+
+  @override
+  String get qemuRepairUser => '备份并修复用户磁盘';
+
+  @override
+  String get qemuUpdateKernel => '导入 Linux 内核与可选启动镜像';
+
+  @override
+  String get qemuUpdatePackages => '更新 Linux 系统软件包';
+
+  @override
+  String get qemuUpdatePackagesBody =>
+      '更新期间仅挂载系统盘，需要开启 NAT。更新后的系统将停止共享 App 工作区。';
+
+  @override
+  String get qemuRootDevice => '系统盘根分区';
+
+  @override
+  String get qemuInvalidValue => '请检查输入的取值与格式。';
+
+  @override
+  String get qemuReplaceConfirm => '此操作会替换或修复选中的虚拟机镜像。请先保留要继续使用的数据。';
+
+  @override
+  String get nativeToolsTitle => '原生工具管理';
+
+  @override
+  String get nativeToolsStrategy => '命令执行策略';
+
+  @override
+  String get nativeToolsOnly => '仅原生';
+
+  @override
+  String get nativeToolsLinuxFirst => 'Linux 优先';
+
+  @override
   String get linuxSubtitle => '在手机里运行 gh、Python、git 等命令行工具';
 
   @override
@@ -15943,7 +16043,8 @@ class L10nZh extends L10n {
   String get pluginsImportLocalInvalid => '请选择用 npm pack 打包的 .tgz DSH 插件。';
 
   @override
-  String get pluginsImportLocalTooLarge => '软件包过大：压缩包不能超过 32 MB，解压后不能超过 128 MB。';
+  String get pluginsImportLocalTooLarge =>
+      '软件包过大：压缩包不能超过 32 MB，解压后不能超过 128 MB。';
 
   @override
   String get pluginsImportLocalReadFailed => '没能读取或保存软件包，请重新选择文件。';

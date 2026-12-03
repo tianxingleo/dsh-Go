@@ -13038,6 +13038,107 @@ class L10nEn extends L10n {
   String get linuxTitle => 'Linux environment';
 
   @override
+  String get qemuTitle => 'Linux VM management';
+
+  @override
+  String get qemuBackend => 'Linux backend';
+
+  @override
+  String get qemuAuto => 'Automatic';
+
+  @override
+  String get qemuDistro => 'Distribution';
+
+  @override
+  String get qemuCustom => 'Custom image';
+
+  @override
+  String get qemuJit => 'QEMU JIT';
+
+  @override
+  String get qemuCompatibility => 'Interpreter';
+
+  @override
+  String get qemuJitPreferred => 'Prefer JIT';
+
+  @override
+  String get qemuActualMode => 'Active mode';
+
+  @override
+  String get qemuCpu => 'CPU cores';
+
+  @override
+  String get qemuMemory => 'Memory (MiB)';
+
+  @override
+  String get qemuDisk => 'User disk size (GiB)';
+
+  @override
+  String get qemuOnDemand => 'Start the VM on demand';
+
+  @override
+  String get qemuShareWorkspace => 'Allow sharing the local workspace';
+
+  @override
+  String get qemuNetwork => 'VM network';
+
+  @override
+  String get qemuOffline => 'Offline';
+
+  @override
+  String get qemuForwards => 'Local TCP port forwarding';
+
+  @override
+  String get qemuImages => 'System image and user disk';
+
+  @override
+  String get qemuImportSystem => 'Import system image';
+
+  @override
+  String get qemuImportUser => 'Restore user disk';
+
+  @override
+  String get qemuExportSystem => 'Export system image';
+
+  @override
+  String get qemuExportUser => 'Back up user disk';
+
+  @override
+  String get qemuRepairUser => 'Back up and repair user disk';
+
+  @override
+  String get qemuUpdateKernel => 'Import Linux kernel and optional initrd';
+
+  @override
+  String get qemuUpdatePackages => 'Update Linux system packages';
+
+  @override
+  String get qemuUpdatePackagesBody =>
+      'Updating requires NAT and mounts only the system disk. The updated system will stop sharing the app workspace.';
+
+  @override
+  String get qemuRootDevice => 'System root partition';
+
+  @override
+  String get qemuInvalidValue => 'Check the value and its format.';
+
+  @override
+  String get qemuReplaceConfirm =>
+      'This operation replaces or repairs the selected VM image. Keep a copy of any data you need.';
+
+  @override
+  String get nativeToolsTitle => 'Native tools';
+
+  @override
+  String get nativeToolsStrategy => 'Execution strategy';
+
+  @override
+  String get nativeToolsOnly => 'Native only';
+
+  @override
+  String get nativeToolsLinuxFirst => 'Prefer Linux';
+
+  @override
   String get linuxSubtitle =>
       'Run gh, Python, git and other command-line tools on this phone';
 
@@ -17648,14 +17749,16 @@ class L10nEn extends L10n {
   }
 
   @override
-  String get pluginsImportLocalInvalid => 'Choose a .tgz DSH plugin made with npm pack.';
+  String get pluginsImportLocalInvalid =>
+      'Choose a .tgz DSH plugin made with npm pack.';
 
   @override
   String get pluginsImportLocalTooLarge =>
       'Package too large: the archive can be up to 32 MB compressed and 128 MB unpacked.';
 
   @override
-  String get pluginsImportLocalReadFailed => 'Couldn’t read or save the package. Select the file again.';
+  String get pluginsImportLocalReadFailed =>
+      'Couldn’t read or save the package. Select the file again.';
 
   @override
   String get pluginsImportLocalOnly => 'Can only import to this phone';

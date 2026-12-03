@@ -212,7 +212,7 @@ def main():
     # stay as they are.
     libnode_link = ['-Wl,-z,nodelete', f'-Wl,--version-script={HERE / "libnode-exports.map"}',
                     *(str(runner / name) for name in RUNNER_SOURCES.values()), '-ldeviceinfo_ndk.z']
-    compiler = shlex.quote(str(wrappers / 'clang++'))
+    compiler = shlex.join((str(wrappers / 'clang++'), '--rtlib=compiler-rt'))
     (wrappers / 'link').write_text(f'''#!/bin/sh
 case " $* " in
   *" -Wl,-soname=libnode.so "*) exec {compiler} "$@" {shlex.join(libnode_link)} ;;

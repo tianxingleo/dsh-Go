@@ -21481,6 +21481,204 @@ abstract class L10n {
   /// **'Linux 环境'**
   String get linuxTitle;
 
+  /// No description provided for @qemuTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'Linux 虚拟机管理'**
+  String get qemuTitle;
+
+  /// No description provided for @qemuBackend.
+  ///
+  /// In zh, this message translates to:
+  /// **'Linux 后端'**
+  String get qemuBackend;
+
+  /// No description provided for @qemuAuto.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动'**
+  String get qemuAuto;
+
+  /// No description provided for @qemuDistro.
+  ///
+  /// In zh, this message translates to:
+  /// **'发行版'**
+  String get qemuDistro;
+
+  /// No description provided for @qemuCustom.
+  ///
+  /// In zh, this message translates to:
+  /// **'自定义镜像'**
+  String get qemuCustom;
+
+  /// No description provided for @qemuJit.
+  ///
+  /// In zh, this message translates to:
+  /// **'QEMU 即时编译'**
+  String get qemuJit;
+
+  /// No description provided for @qemuCompatibility.
+  ///
+  /// In zh, this message translates to:
+  /// **'解释器模式'**
+  String get qemuCompatibility;
+
+  /// No description provided for @qemuJitPreferred.
+  ///
+  /// In zh, this message translates to:
+  /// **'优先即时编译'**
+  String get qemuJitPreferred;
+
+  /// No description provided for @qemuActualMode.
+  ///
+  /// In zh, this message translates to:
+  /// **'当前运行模式'**
+  String get qemuActualMode;
+
+  /// No description provided for @qemuCpu.
+  ///
+  /// In zh, this message translates to:
+  /// **'CPU 核数'**
+  String get qemuCpu;
+
+  /// No description provided for @qemuMemory.
+  ///
+  /// In zh, this message translates to:
+  /// **'内存（MiB）'**
+  String get qemuMemory;
+
+  /// No description provided for @qemuDisk.
+  ///
+  /// In zh, this message translates to:
+  /// **'用户磁盘容量（GiB）'**
+  String get qemuDisk;
+
+  /// No description provided for @qemuOnDemand.
+  ///
+  /// In zh, this message translates to:
+  /// **'命令按需启动虚拟机'**
+  String get qemuOnDemand;
+
+  /// No description provided for @qemuShareWorkspace.
+  ///
+  /// In zh, this message translates to:
+  /// **'允许共享本机工作区'**
+  String get qemuShareWorkspace;
+
+  /// No description provided for @qemuNetwork.
+  ///
+  /// In zh, this message translates to:
+  /// **'虚拟机网络'**
+  String get qemuNetwork;
+
+  /// No description provided for @qemuOffline.
+  ///
+  /// In zh, this message translates to:
+  /// **'断网'**
+  String get qemuOffline;
+
+  /// No description provided for @qemuForwards.
+  ///
+  /// In zh, this message translates to:
+  /// **'本机 TCP 端口转发'**
+  String get qemuForwards;
+
+  /// No description provided for @qemuImages.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统镜像与用户磁盘'**
+  String get qemuImages;
+
+  /// No description provided for @qemuImportSystem.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入系统镜像'**
+  String get qemuImportSystem;
+
+  /// No description provided for @qemuImportUser.
+  ///
+  /// In zh, this message translates to:
+  /// **'恢复用户磁盘'**
+  String get qemuImportUser;
+
+  /// No description provided for @qemuExportSystem.
+  ///
+  /// In zh, this message translates to:
+  /// **'导出系统镜像'**
+  String get qemuExportSystem;
+
+  /// No description provided for @qemuExportUser.
+  ///
+  /// In zh, this message translates to:
+  /// **'备份用户磁盘'**
+  String get qemuExportUser;
+
+  /// No description provided for @qemuRepairUser.
+  ///
+  /// In zh, this message translates to:
+  /// **'备份并修复用户磁盘'**
+  String get qemuRepairUser;
+
+  /// No description provided for @qemuUpdateKernel.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入 Linux 内核与可选启动镜像'**
+  String get qemuUpdateKernel;
+
+  /// No description provided for @qemuUpdatePackages.
+  ///
+  /// In zh, this message translates to:
+  /// **'更新 Linux 系统软件包'**
+  String get qemuUpdatePackages;
+
+  /// No description provided for @qemuUpdatePackagesBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'更新期间仅挂载系统盘，需要开启 NAT。更新后的系统将停止共享 App 工作区。'**
+  String get qemuUpdatePackagesBody;
+
+  /// No description provided for @qemuRootDevice.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统盘根分区'**
+  String get qemuRootDevice;
+
+  /// No description provided for @qemuInvalidValue.
+  ///
+  /// In zh, this message translates to:
+  /// **'请检查输入的取值与格式。'**
+  String get qemuInvalidValue;
+
+  /// No description provided for @qemuReplaceConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'此操作会替换或修复选中的虚拟机镜像。请先保留要继续使用的数据。'**
+  String get qemuReplaceConfirm;
+
+  /// No description provided for @nativeToolsTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'原生工具管理'**
+  String get nativeToolsTitle;
+
+  /// No description provided for @nativeToolsStrategy.
+  ///
+  /// In zh, this message translates to:
+  /// **'命令执行策略'**
+  String get nativeToolsStrategy;
+
+  /// No description provided for @nativeToolsOnly.
+  ///
+  /// In zh, this message translates to:
+  /// **'仅原生'**
+  String get nativeToolsOnly;
+
+  /// No description provided for @nativeToolsLinuxFirst.
+  ///
+  /// In zh, this message translates to:
+  /// **'Linux 优先'**
+  String get nativeToolsLinuxFirst;
+
   /// No description provided for @linuxSubtitle.
   ///
   /// In zh, this message translates to:

@@ -16,24 +16,26 @@ import '../secrets/secure_storage.dart';
 /// again ([restore]). The proxy can carry a password, so it lives in secure
 /// storage, never SharedPreferences.
 class OhosLinuxView {
-  const OhosLinuxView({this.snapshot, this.error, this.busy = false, this.proxy = const OhosLinuxProxyConfiguration.inherit()});
+  const OhosLinuxView({this.snapshot, this.error, this.busy = false, this.proxy = const OhosLinuxProxyConfiguration.inherit(), this.backendChoice = 'auto'});
 
   final OhosLinuxSnapshot? snapshot;
   final Object? error;
   final bool busy;
   final OhosLinuxProxyConfiguration proxy;
+  final String backendChoice;
 
   OhosLinuxState get state => snapshot?.state ?? OhosLinuxState.unknown;
 
   /// Installing, switching off or stopping: worth asking again shortly.
   bool get moving => const {OhosLinuxState.installing, OhosLinuxState.disabling, OhosLinuxState.stopping}.contains(state);
 
-  OhosLinuxView copyWith({OhosLinuxSnapshot? snapshot, Object? error, bool clearError = false, bool? busy, OhosLinuxProxyConfiguration? proxy}) =>
+  OhosLinuxView copyWith({OhosLinuxSnapshot? snapshot, Object? error, bool clearError = false, bool? busy, OhosLinuxProxyConfiguration? proxy, String? backendChoice}) =>
       OhosLinuxView(
         snapshot: snapshot ?? this.snapshot,
         error: clearError ? null : (error ?? this.error),
         busy: busy ?? this.busy,
         proxy: proxy ?? this.proxy,
+        backendChoice: backendChoice ?? this.backendChoice,
       );
 }
 
@@ -57,6 +59,7 @@ class OhosLinuxController extends Notifier<OhosLinuxView> {
   static const proxyKey = 'ohos.linux.proxy';
   static const memoryKey = 'ohos_linux_memory_mib';
   static const diskKey = 'ohos_linux_disk_mib';
+  static const backendKey = 'ohos.linux.backend';
   static const _poll = Duration(seconds: 1);
 
   Timer? _timer;
@@ -72,7 +75,8 @@ class OhosLinuxController extends Notifier<OhosLinuxView> {
 
   Future<void> _loadProxy() async {
     final saved = await _readProxy();
-    if (ref.mounted) state = state.copyWith(proxy: saved);
+    final prefs = await SharedPreferences.getInstance();
+    if (ref.mounted) state = state.copyWith(proxy: saved, backendChoice: prefs.getString(backendKey));
   }
 
   Future<OhosLinuxProxyConfiguration> _readProxy() async {
@@ -114,8 +118,24 @@ class OhosLinuxController extends Notifier<OhosLinuxView> {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(wantedKey, enabled);
     if (enabled) await _run(() => _runtime.setProxy(state.proxy));
-    await _run(() => _runtime.setEnabled(enabled));
+    final backend = prefs.getString(backendKey) ?? 'auto';
+    await _run(() => enabled && backend != 'auto'
+        ? _runtime.enableBackend(backend)
+        : _runtime.setEnabled(enabled));
   }
+
+  Future<void> selectBackend(String backend) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(backendKey, backend);
+    if (ref.mounted) state = state.copyWith(backendChoice: backend);
+    await _run(() => _runtime.selectBackend(backend));
+  }
+
+  Future<void> configureQemu([Map<String, Object?>? profile]) =>
+      _run(() => _runtime.configureQemu(profile));
+  Future<void> resizeQemuUser(int sizeGiB) => _run(() => _runtime.resizeQemuUser(sizeGiB));
+  Future<void> updateQemuPackages() => _run(_runtime.updateQemuPackages);
+  Future<void> manageQemuFile(String operation) => _run(() => _runtime.manageQemuFile(operation));
 
   /// 重新安装 Linux, after the page's confirmation: everything inside Linux
   /// goes, the switch stays off and the next switch-on installs afresh. It
@@ -153,11 +173,16 @@ class OhosLinuxController extends Notifier<OhosLinuxView> {
     if (memory != null || disk != null) {
       await _run(() => _runtime.manage('setResources', {'memoryMiB': memory ?? 512, 'diskMiB': disk}));
     }
+    final backend = prefs.getString(backendKey) ?? 'auto';
     if (proxy.mode != OhosLinuxProxyMode.inherit) await _run(() => _runtime.setProxy(proxy));
     if (wanted) {
-      await _run(() => _runtime.setEnabled(true));
-    } else {
+      await _run(() => backend == 'auto'
+          ? _runtime.setEnabled(true)
+          : _runtime.enableBackend(backend));
+    } else if (backend == 'auto') {
       await refresh();
+    } else {
+      await _run(() => _runtime.selectBackend(backend));
     }
   }
 
