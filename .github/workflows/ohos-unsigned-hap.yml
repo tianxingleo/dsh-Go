@@ -12,11 +12,20 @@
 # fetchable, so the runtime is composed --without-linux and the AOT defines
 # DSH_OHOS_WITHOUT_LINUX. Image codec is skipped the same way the local
 # check-arkts path allows (only the official package-hap.sh requires it).
-# Dispatch it from the Actions tab on the branch to build.
+# Dispatch it from the Actions tab on the branch to build (once merged to the
+# default branch; until then a push to the branch below runs it too).
 name: OHOS unsigned HAP
 
 on:
   workflow_dispatch:
+  push:
+    branches: [fix/ohos-preview-fallback]
+    paths:
+      - 'app/**'
+      - 'packages/**'
+      - 'runtime/**'
+      - 'tooling/**'
+      - '.github/workflows/ohos-unsigned-hap.yml'
 
 permissions:
   contents: read
