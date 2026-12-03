@@ -204,7 +204,21 @@ class _ArtifactTileState extends ConsumerState<ArtifactTile> {
   void _tap() {
     final files = ref.read(artifactFilesProvider);
     if (artifactPreviewable(_artifact, officeToPdf: files.canConvertOffice)) {
-      unawaited(openPreview(context, ArtifactPreviewPage(sessionId: widget.sessionId, artifact: _artifact)));
+      if (ref.read(operatingSystemProvider) == 'ohos') {
+        unawaited(
+          _run(_Busy.opening, (_) async {
+            await openArtifactPreview(
+              context,
+              sessionId: widget.sessionId,
+              artifact: _artifact,
+              onProgress: _onProgress,
+            );
+            return null;
+          }),
+        );
+      } else {
+        unawaited(openPreview(context, ArtifactPreviewPage(sessionId: widget.sessionId, artifact: _artifact)));
+      }
     } else {
       _open();
     }

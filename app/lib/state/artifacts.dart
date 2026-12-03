@@ -582,6 +582,10 @@ class FilesChannel {
   Future<void> open(String hostPath, {required String name, required String mime, bool chooser = false}) =>
       channel.invokeMethod<void>('open', {'path': hostPath, 'name': name, 'mime': mime, 'chooser': chooser});
 
+  /// Whether HarmonyOS opened the system preview for this file.
+  Future<bool> preview(String hostPath, {required String name, required String mime}) async =>
+      await channel.invokeMethod<bool>('preview', {'path': hostPath, 'name': name, 'mime': mime}) ?? false;
+
   /// Copies an Android file into the public Downloads (`Download/DSH-Go`);
   /// returns where it landed (`Download/DSH-Go/report.pdf`). On HarmonyOS the
   /// system's save window asks where: see [savedInChosenPlace] and

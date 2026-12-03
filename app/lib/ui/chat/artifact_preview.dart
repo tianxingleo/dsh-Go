@@ -188,6 +188,8 @@ Future<void> runArtifactAction(
 }) async {
   final l10n = context.l10n;
   if (action == ArtifactAction.preview) {
+    final files = ref.read(artifactFilesProvider);
+    if (await files.trySystemPreview(sessionId, artifact) || !context.mounted) return;
     await Navigator.of(context).push(ArtifactPreviewPage.route(sessionId: sessionId, artifact: artifact));
     return;
   }
@@ -287,6 +289,20 @@ class PreviewHost extends InheritedWidget {
 Future<void> openPreview(BuildContext context, Widget page) async {
   if (PreviewHost.maybeOf(context) case final host?) return host.show(page);
   await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+}
+
+Future<void> openArtifactPreview(
+  BuildContext context, {
+  required String sessionId,
+  required Artifact artifact,
+  void Function(double?)? onProgress,
+}) async {
+  final scope = context.getInheritedWidgetOfExactType<UncontrolledProviderScope>();
+  if (scope != null) {
+    final files = scope.container.read(artifactFilesProvider);
+    if (await files.trySystemPreview(sessionId, artifact, onProgress: onProgress) || !context.mounted) return;
+  }
+  await openPreview(context, ArtifactPreviewPage(sessionId: sessionId, artifact: artifact));
 }
 
 class ArtifactPreviewPage extends ConsumerStatefulWidget {

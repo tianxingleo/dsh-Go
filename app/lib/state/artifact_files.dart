@@ -7,6 +7,7 @@ import 'dart:io';
 import 'dart:typed_data' show BytesBuilder;
 
 import 'package:dsh_client/dsh_client.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -287,6 +288,26 @@ class ArtifactFiles {
       return await action(file);
     } finally {
       await directory.delete(recursive: true);
+    }
+  }
+
+  /// Lets HarmonyOS preview the file before the caller shows its own preview.
+  Future<bool> trySystemPreview(String sessionId, Artifact artifact, {void Function(double?)? onProgress}) async {
+    if (_operatingSystem != 'ohos' || !canFetch) return false;
+    try {
+      return await _fileAction(
+        sessionId,
+        artifact,
+        (file) => channel.preview(file.path, name: artifact.name, mime: artifact.mimeType),
+        onProgress: onProgress,
+      );
+    } catch (error) {
+      final code = switch (error) {
+        PlatformException(:final code) || ArtifactError(:final code) || DshRemoteException(:final code) => code,
+        _ => error.runtimeType,
+      };
+      debugPrint('DshFiles: system preview unavailable ($code)');
+      return false;
     }
   }
 

@@ -44,6 +44,42 @@ String _lines(int n) => [for (var i = 1; i <= n; i++) 'line $i'].join('\n');
 void main() {
   setUpAll(loadTestFonts);
 
+  for (final supported in [true, false]) {
+    testWidgets('HarmonyOS workspace tap asks Preview Kit first (supported: $supported)', (tester) async {
+      usePhoneView(tester);
+      final ws = sampleWorkspace();
+      const files = MethodChannel('dsh/files');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(files, (call) async {
+        calls.add(call);
+        return switch (call.method) {
+          'resolveGuest' => '/sandbox/cache/notes 2.txt',
+          'preview' => supported,
+          _ => null,
+        };
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(files, null));
+      await tester.pumpWidget(
+        filesApp(
+          const Scaffold(body: WorkspaceFilesTab(sessionId: 's1')),
+          ws,
+          overrides: [
+            operatingSystemProvider.overrideWithValue('ohos'),
+            sessionArtifactsProvider('s1').overrideWithValue(const []),
+          ],
+        ),
+      );
+      await pumpFrames(tester, 8);
+      await tester.tap(find.text('notes 2.txt'));
+      await pumpFrames(tester, 12);
+
+      expect(calls.map((call) => call.method), ['resolveGuest', 'preview']);
+      expect(calls.last.arguments, {'path': '/sandbox/cache/notes 2.txt', 'name': 'notes 2.txt', 'mime': 'text/plain'});
+      expect(find.byType(ArtifactPreviewPage), supported ? findsNothing : findsOneWidget);
+    });
+  }
+
   testWidgets('code: syntax colours, line numbers, pages as you scroll', (tester) async {
     final ws = sampleWorkspace()..write('big.log', _lines(1200));
     await _open(tester, 'big.log', workspace: ws);
