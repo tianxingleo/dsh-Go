@@ -241,6 +241,22 @@ void main() {
     });
   });
 
+  testWidgets('HarmonyOS local engine: an Office file offers another app, not conversion', (tester) async {
+    usePhoneView(tester);
+    final ws = sampleWorkspace()..write('deck.pptx', 'pptx');
+    await tester.pumpWidget(
+      filesApp(
+        FilePreviewPage(sessionId: 's1', path: '${ws.root}/deck.pptx'),
+        ws,
+        overrides: [operatingSystemProvider.overrideWithValue('ohos')],
+      ),
+    );
+    await pumpFrames(tester, 8);
+    expect(find.text('无法预览'), findsOneWidget);
+    expect(find.text('打开'), findsOneWidget);
+    expect(find.textContaining('转换'), findsNothing);
+  });
+
   testWidgets('a ZIP lists what it holds from its directory alone', (tester) async {
     final archive = Archive()
       ..add(ArchiveFile.string('site/index.html', '<h1>hi</h1>'))

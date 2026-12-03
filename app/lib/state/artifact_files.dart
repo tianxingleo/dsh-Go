@@ -99,8 +99,16 @@ class ArtifactFiles {
     return conn != null && (conn.isLocal || conn.client.canReadFileBytes);
   }
 
-  /// Whether the Host can turn Office files into PDFs for a preview.
-  bool get canConvertOffice => connection?.client.supportsEndpoint('officeToPdf/render') ?? false;
+  /// Whether the Host can turn Office files into PDFs for a preview. The
+  /// HarmonyOS local engine ships no LibreOffice: its `officeToPdf/render`
+  /// always answers unavailable, so it must not offer conversion (those files
+  /// go to the system preview or another app instead).
+  bool get canConvertOffice {
+    final conn = connection;
+    if (conn == null) return false;
+    if (conn.isLocal && _operatingSystem == 'ohos') return false;
+    return conn.client.supportsEndpoint('officeToPdf/render');
+  }
 
   /// A PDF of an Office file, converted by the Host (as the official Web
   /// client previews them) and kept in the cache until the file changes.

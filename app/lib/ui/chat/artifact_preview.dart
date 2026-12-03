@@ -1492,6 +1492,17 @@ class _PdfPreviewState extends ConsumerState<_PdfPreview> {
     final l10n = context.l10n;
     final file = _file;
     if (file != null) {
+      if (ref.watch(operatingSystemProvider) == 'ohos') {
+        // The native page renderer is unverified on HarmonyOS; the offline
+        // viewer renders any PDF, including one the Host just converted.
+        return _DocumentPreview(
+          key: ValueKey(_shown),
+          sessionId: widget.sessionId,
+          artifact: widget.artifact,
+          file: file,
+          onOpen: widget.onOpen,
+        );
+      }
       return _PdfPages(key: ValueKey(_shown), path: file.path);
     }
     if (_error case final error?) {

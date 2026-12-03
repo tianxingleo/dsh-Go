@@ -144,4 +144,23 @@ void main() {
     );
     expect(during, pdf, reason: 'a completed preview must not observe the later writer truncating its PDF');
   });
+
+  test('only the HarmonyOS local engine withholds Office conversion', () {
+    final client = DshClient(DshConnection(Uri.parse('http://127.0.0.1:9')));
+    addTearDown(client.close);
+    for (final os in ['android', 'ohos', 'ios']) {
+      for (final local in [true, false]) {
+        final files = ArtifactFiles(
+          connection: HostConnection(client: client, label: 't', isLocal: local),
+          channel: const FilesChannel(),
+          operatingSystem: os,
+        );
+        expect(files.canConvertOffice, !(local && os == 'ohos'), reason: 'local=$local os=$os');
+      }
+    }
+    expect(
+      ArtifactFiles(connection: null, channel: const FilesChannel(), operatingSystem: 'ohos').canConvertOffice,
+      isFalse,
+    );
+  });
 }

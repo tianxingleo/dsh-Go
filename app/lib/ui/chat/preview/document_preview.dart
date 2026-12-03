@@ -1,11 +1,15 @@
 part of '../artifact_preview.dart';
 
 class _DocumentPreview extends ConsumerStatefulWidget {
-  const _DocumentPreview({super.key, required this.sessionId, required this.artifact, required this.onOpen});
+  const _DocumentPreview({super.key, required this.sessionId, required this.artifact, required this.onOpen, this.file});
 
   final String sessionId;
   final Artifact artifact;
   final VoidCallback? onOpen;
+
+  /// A pre-materialized PDF (an Office file the Host already converted):
+  /// shown as-is instead of fetching [artifact].
+  final File? file;
 
   @override
   ConsumerState<_DocumentPreview> createState() => _DocumentPreviewState();
@@ -38,13 +42,22 @@ class _DocumentPreviewState extends ConsumerState<_DocumentPreview> {
     final files = ref.read(artifactFilesProvider);
     final channel = ref.read(filesChannelProvider);
     try {
-      final artifact = await _absolute(ref, widget.sessionId, widget.artifact);
-      final file = await files.materialize(widget.sessionId, artifact, maxBytes: _remotePdfBytes);
+      final direct = widget.file;
+      final File file;
+      final bool pdf;
+      if (direct != null) {
+        file = direct;
+        pdf = true;
+      } else {
+        final artifact = await _absolute(ref, widget.sessionId, widget.artifact);
+        file = await files.materialize(widget.sessionId, artifact, maxBytes: _remotePdfBytes);
+        pdf = _extensionOf(artifact.path) == 'pdf';
+      }
       if (await file.length() > _remotePdfBytes) throw const ArtifactError('workspace-file/too-large');
       if (!mounted) return;
       final bundle = await channel.documentViewer();
       if (bundle == null) throw const ArtifactError('document-viewer-assets');
-      final server = await DocumentViewerServer.start(bundle, file, pdf: _extensionOf(artifact.path) == 'pdf');
+      final server = await DocumentViewerServer.start(bundle, file, pdf: pdf);
       if (!mounted) {
         await server.close();
         return;

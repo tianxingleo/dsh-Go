@@ -222,7 +222,7 @@ export default class FilesMediaPlugin implements FlutterPlugin, AbilityAware {
       const supported = await filePreview.canPreview(context, uri);
       this.active(generation);
       if (!supported) {
-        hilog.info(0x3F00, 'DshFiles', 'Preview Kit 判定文件不可预览');
+        hilog.info(0x3F00, 'DshFiles', 'Preview Kit 判定文件不可预览：%{public}s', mime);
         return false;
       }
       // Preview Kit uses different MIME names for these audio formats.
@@ -232,7 +232,9 @@ export default class FilesMediaPlugin implements FlutterPlugin, AbilityAware {
       return true;
     } catch (error) {
       this.active(generation);
-      hilog.warn(0x3F00, 'DshFiles', 'Preview Kit 调用失败：%{public}d', (error as BusinessError).code ?? 0);
+      const failure = error as BusinessError;
+      hilog.warn(0x3F00, 'DshFiles', 'Preview Kit 调用失败：%{public}d %{public}s',
+        failure.code ?? 0, failure.message ?? '');
       return false;
     }
   }
