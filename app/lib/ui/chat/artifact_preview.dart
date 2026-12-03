@@ -188,8 +188,10 @@ Future<void> runArtifactAction(
 }) async {
   final l10n = context.l10n;
   if (action == ArtifactAction.preview) {
-    final files = ref.read(artifactFilesProvider);
-    if (await files.trySystemPreview(sessionId, artifact) || !context.mounted) return;
+    if (ref.read(operatingSystemProvider) == 'ohos') {
+      final files = ref.read(artifactFilesProvider);
+      if (await files.trySystemPreview(sessionId, artifact) || !context.mounted) return;
+    }
     await Navigator.of(context).push(ArtifactPreviewPage.route(sessionId: sessionId, artifact: artifact));
     return;
   }
@@ -297,9 +299,14 @@ Future<void> openArtifactPreview(
   required Artifact artifact,
   void Function(double?)? onProgress,
 }) async {
-  final scope = context.getInheritedWidgetOfExactType<UncontrolledProviderScope>();
-  if (scope != null) {
-    final files = scope.container.read(artifactFilesProvider);
+  ProviderContainer? container;
+  try {
+    container = ProviderScope.containerOf(context, listen: false);
+  } on StateError {
+    // Standalone Markdown can display an app preview without an active Host.
+  }
+  if (container != null && container.read(operatingSystemProvider) == 'ohos') {
+    final files = container.read(artifactFilesProvider);
     if (await files.trySystemPreview(sessionId, artifact, onProgress: onProgress) || !context.mounted) return;
   }
   await openPreview(context, ArtifactPreviewPage(sessionId: sessionId, artifact: artifact));

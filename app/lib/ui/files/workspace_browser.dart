@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
+import '../../state/android_features.dart' show operatingSystemProvider;
 import '../../state/artifact_files.dart';
 import '../../state/artifacts.dart';
 import '../../state/workspace_state.dart';
@@ -192,9 +193,11 @@ class _WorkspaceBrowserState extends ConsumerState<WorkspaceBrowser> with Single
     final sessionId = widget.sessionId;
     final root = ref.read(workspaceRootProvider(sessionId));
     final path = workspaceHostPath(root, rel);
-    final artifact = Artifact(path: path, origin: ArtifactOrigin.linked, turn: 0, bytes: bytes);
-    final files = ref.read(artifactFilesProvider);
-    if (await files.trySystemPreview(sessionId, artifact) || !mounted) return;
+    if (ref.read(operatingSystemProvider) == 'ohos') {
+      final artifact = Artifact(path: path, origin: ArtifactOrigin.linked, turn: 0, bytes: bytes);
+      final files = ref.read(artifactFilesProvider);
+      if (await files.trySystemPreview(sessionId, artifact) || !mounted) return;
+    }
     await Navigator.of(context).push(FilePreviewPage.route(sessionId: sessionId, path: path, bytes: bytes));
   }
 
