@@ -4338,13 +4338,16 @@
   "companionReceiptPriorResult": "此前约定写出的表已找到；新的约定尚未完成。",
   "companionLegacyConversation": "旧对话（角色未记录）",
   "companionScreen": "陪你看屏幕",
-  "companionScreenHint": "陪你一起看屏幕，看到有意思的就说出来；屏幕内容不会存下来，她只记得自己刚说过的几句",
+  "companionScreenHint": "陪你一起看屏幕，看到有意思的就说出来；截图和屏幕上的原文都不会存下来",
   "companionScreenNeedsAccess": "要先打开手机操控的无障碍，或者允许她录屏",
   "companionScreenAllowProjection": "允许录屏",
   "companionScreenVision": "允许发送屏幕图片",
   "companionScreenVisionHint": "发图前要先用本机文字识别（OCR）查一遍隐私，所以得开着它。图片最长边 512 像素，不会保存",
   "companionScreenVisionTextOnly": "现在的截图方式只能读到文字；要发图片，得用无障碍截图并开着本机文字识别",
   "companionScreenVisionModel": "看图使用的模型",
+  "companionScreenMemory": "看屏时的事也记住",
+  "companionScreenMemoryHint": "一起看到的事、她说的话和你的回应，会记成你们的共同回忆和她的日记",
+  "companionScreenMemoryNotSaved": "这个选择没能保存，重启后可能会恢复原样",
   "companionScreenVisionChoose": "选择支持图片的模型",
   "companionScreenVisionAvailable": "所选模型能看图；开着本机文字识别时才会发图，图片不会保存",
   "companionScreenVisionChecking": "正在检查所选模型，先只用文字",
@@ -6149,6 +6152,18 @@
   },
   "featuresPermissionResetHint": "新对话的默认权限已失效",
   "featuresPermissionResetDefault": "恢复默认",
+  "feelSection": "声音与触感",
+  "feelHaptics": "触感反馈",
+  "feelHapticsHint": "点按和切换时轻震；完成、等你确认、提问、出错各有自己的节奏",
+  "feelStreamHaptics": "回复输出时轻震",
+  "feelStreamHapticsHint": "回复出来时跟着轻震：文字很轻，新段落稍重，代码更脆，工具开始和返回各一下",
+  "feelSounds": "界面音效",
+  "feelSoundsHint": "发送、回复完成或停下、等你确认、提问、出错、拨开关、长按、语音开关和切换模式时的提示音；手机静音时不响",
+  "feelLaunchSound": "启动音",
+  "feelLaunchSoundHint": "打开 App 时，启动画面配一段短音",
+  "searchKwFeelHaptics": "震动,振动,触感,触觉,马达,线性马达,haptic",
+  "searchKwFeelSounds": "声音,音效,提示音,完成提示,静音,sound",
+  "searchKwFeelLaunchSound": "启动音,开机音,启动音效,启动动画,开屏,launch sound",
   "fileImageName": "图片",
   "fileSharedText": "分享的文字.txt",
   "fileChatFallback": "对话",
@@ -6806,6 +6821,8 @@
   "launchBackdropEdge": "取自图片",
   "launchBackdropWhite": "白色",
   "launchBackdropBlack": "黑色",
+  "launchSound": "播放声音",
+  "launchSoundHint": "视频自带的声音，手机静音或振动时不响",
   "launchReplace": "更换图片或视频",
   "launchPreview": "预览",
   "launchFooter": "图片、动图 8 MB 以内，视频 30 MB 以内。冷启动时完整播放一遍，轻点可跳过",
@@ -6838,7 +6855,7 @@
   "iconShortcutSettings": "去设置",
   "iconShortcutUnsupported": "这个桌面不支持添加快捷方式",
   "iconShortcutFailed": "没能添加，稍后再试",
-  "searchKwLaunchScreen": "开屏,启动动画,闪屏,开机画面,欢迎画面",
+  "searchKwLaunchScreen": "开屏,启动动画,闪屏,开机画面,欢迎画面,启动声音,开屏视频",
   "searchKwIconShortcut": "快捷方式,自定义图标,桌面图片,换图标",
   "linuxTitle": "Linux 环境",
   "qemuTitle": "Linux 虚拟机管理",
@@ -8319,10 +8336,16 @@
   "phoneCleanupRetry": "重试清理",
   "phoneCleanupRetryFailed": "仍未能确认上一后台屏已清理，屏幕占用继续保留。",
   "phoneSelfCheckTitle": "检查手机操控",
+  "phoneOperatorModelTitle": "快速操控",
+  "phoneOperatorModelHint": "选一个快的模型后，主模型只交代目标，手机上的每一步交给它来定，思考开到最低。主模型本身就快时，关着反而更快。",
+  "phoneOperatorModelOff": "关闭",
+  "phoneOperatorModelOffDetail": "主模型直接操作手机",
   "phoneSelfCheckTechnicalDetails": "技术详情",
   "phoneLocalOcrSummary": "本机识别；结果可发给模型，SDK 会收集使用统计。",
   "phoneLocalOcrPrivacyDetails": "隐私详情",
   "phoneSelfCheckPartial": "部分自检：仅已观察的项目有结果",
+  "phoneTraceSelfCheckScope": "在本机读取当前屏幕三次，并保存、读回各次调用的计时记录。不会调用模型。这项检查独立于上面的后台自检报告。",
+  "phoneTraceSelfCheckTiming": "T 从发起本轮读屏到实际执行结束，不包含之后的保存与读回。Σ 是三个读取调用区间之和，R = T − Σ。区间完整、有序且 R 非负时，加和检查才通过。实际 0 毫秒保留原值；非零条件单独判断。",
   "phoneSelfCheckScope": "使用已选择并连接的通道和临时展示屏。应用启动、文字输入、截图、OCR及主屏受扰情况均未测试。清理通过不代表展示屏创建成功。",
   "phoneSelfCheckStart": "开始检查",
   "phoneSelfCheckCancel": "请求取消",
@@ -8426,6 +8449,8 @@
   "phoneInterruptionTitle": "上次手机任务未确认结束",
   "phoneInterruptionLoading": "正在读取任务中断记录…",
   "phoneInterruptionStorageError": "无法保存或读取任务结束记录。请重试；这不表示后台资源已清理。",
+  "phoneInterruptionCorrupt": "旧操作可能已经生效。重建只处理这份损坏的任务记录，不会重放操作。",
+  "phoneInterruptionRebuild": "重建记录",
   "phoneInterruptionHint": "有 {count} 个任务中断或未能保存结束状态，操作结果可能已发生。请先核对；确认仅表示看过提示，不会恢复操作或证明后台资源已清理。",
   "@phoneInterruptionHint": {
     "placeholders": {
@@ -8438,6 +8463,8 @@
   "phoneInterruptionRetry": "重试保存或读取",
   "phoneInterruptionActionFailed": "任务记录尚未确认，请重试",
   "phoneLocalOcrTitle": "文字识别",
+  "phoneAutoDismissTitle": "自动点掉弹窗",
+  "phoneAutoDismissSummary": "等页面时遇到「跳过」「以后再说」「我知道了」这类按钮，直接点掉，不用再问模型。",
   "phoneLocalOcrUnknown": "暂时无法读取本机文字识别设置，请刷新后再试。",
   "phoneLocalOcrDisclosure": "识别在本机进行，截图和文字不会发给 Google；Google 的 SDK 会收集机型、应用版本、耗时等使用统计。",
   "phoneLocalOcrDetails": "默认开启。关闭时，文字识别请求不会触发 SDK 加载或初始化；Remote 扫码配对会独立按需初始化共用的 SDK，不会开启文字识别。截图和识别文字可能发送给你配置的模型。关闭后不再开始新的本机文字识别；已经开始的识别可能仍在收尾。关闭不会卸载 SDK，也不承诺清除或停止发送此前积累的 SDK 统计。",
@@ -8678,6 +8705,245 @@
   },
   "phoneSkillUndo": "撤销",
   "searchKwPhoneSkills": "技能、学会、熟练、沉淀、存成技能、做法",
+  "phoneSkillScriptTitle": "回放脚本",
+  "phoneSkillScriptStepCount": "{count} 步",
+  "@phoneSkillScriptStepCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "phoneSkillScriptParameters": "参数",
+  "phoneSkillScriptStepsTitle": "步骤",
+  "phoneSkillScriptParamFrom": "来自「{label}」输入框",
+  "@phoneSkillScriptParamFrom": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillScriptNote": "脚本是从你成功做过的一次任务里学来的。回放时手机按顺序执行，哪一步对不上就停下，交给模型接着做。",
+  "phoneSkillScriptRelearn": "应用更新过。下次回放偏离时会重新学。",
+  "phoneSkillStepOpen": "打开{app}",
+  "@phoneSkillStepOpen": {
+    "placeholders": {
+      "app": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillStepTap": "点{target}",
+  "@phoneSkillStepTap": {
+    "placeholders": {
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillStepLongPress": "长按{target}",
+  "@phoneSkillStepLongPress": {
+    "placeholders": {
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillStepType": "在{target}输入{text}",
+  "@phoneSkillStepType": {
+    "placeholders": {
+      "target": {
+        "type": "String"
+      },
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillStepTypeFocused": "输入{text}",
+  "@phoneSkillStepTypeFocused": {
+    "placeholders": {
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillStepSubmit": "并提交",
+  "phoneSkillStepScroll": "向{dir}滑",
+  "@phoneSkillStepScroll": {
+    "placeholders": {
+      "dir": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillStepKey": "按{key}",
+  "@phoneSkillStepKey": {
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillStepWait": "等到{condition}",
+  "@phoneSkillStepWait": {
+    "placeholders": {
+      "condition": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillStepCollect": "采集{target}里的内容",
+  "@phoneSkillStepCollect": {
+    "placeholders": {
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillStepCollectUntil": "采集{target}里的内容，直到出现{until}",
+  "@phoneSkillStepCollectUntil": {
+    "placeholders": {
+      "target": {
+        "type": "String"
+      },
+      "until": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillStepRead": "读一下屏幕",
+  "phoneSkillStepOptional": "（有就做）",
+  "phoneSkillStepExpect": "应看到：{condition}",
+  "@phoneSkillStepExpect": {
+    "placeholders": {
+      "condition": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillConditionExists": "出现{target}",
+  "@phoneSkillConditionExists": {
+    "placeholders": {
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillConditionGone": "{target}消失",
+  "@phoneSkillConditionGone": {
+    "placeholders": {
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillConditionApp": "进入{app}",
+  "@phoneSkillConditionApp": {
+    "placeholders": {
+      "app": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillConditionChanged": "界面变化",
+  "phoneSkillConditionTextEquals": "{target}显示为{text}",
+  "@phoneSkillConditionTextEquals": {
+    "placeholders": {
+      "target": {
+        "type": "String"
+      },
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillConditionOr": "或",
+  "phoneSkillConditionAnd": "且",
+  "phoneSkillQuoted": "「{text}」",
+  "@phoneSkillQuoted": {
+    "placeholders": {
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillTargetAny": "某个控件",
+  "phoneSkillTargetFocused": "当前输入框",
+  "phoneSkillTargetWithin": "{container}里的{target}",
+  "@phoneSkillTargetWithin": {
+    "placeholders": {
+      "target": {
+        "type": "String"
+      },
+      "container": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillTargetIndex": "第 {n} 个{target}",
+  "@phoneSkillTargetIndex": {
+    "placeholders": {
+      "target": {
+        "type": "String"
+      },
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "phoneSkillRoleButton": "按钮",
+  "phoneSkillRoleInput": "输入框",
+  "phoneSkillRoleList": "列表",
+  "phoneSkillRoleTab": "标签",
+  "phoneSkillRoleSwitch": "开关",
+  "phoneSkillRoleCheckbox": "勾选框",
+  "phoneSkillRoleImage": "图片",
+  "phoneSkillRoleLink": "链接",
+  "phoneSkillDirUp": "上",
+  "phoneSkillDirDown": "下",
+  "phoneSkillDirLeft": "左",
+  "phoneSkillDirRight": "右",
+  "phoneSkillKeyBack": "返回键",
+  "phoneSkillKeyHome": "主页键",
+  "phoneSkillKeyEnter": "回车",
+  "phoneSkillConditionGroup": "（{text}）",
+  "@phoneSkillConditionGroup": {
+    "placeholders": {
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillStepPageCap": "，最多翻 {pages} 页",
+  "@phoneSkillStepPageCap": {
+    "placeholders": {
+      "pages": {
+        "type": "int"
+      }
+    }
+  },
+  "phoneSkillStepScrollIn": "在{target}里向{dir}滑",
+  "@phoneSkillStepScrollIn": {
+    "placeholders": {
+      "target": {
+        "type": "String"
+      },
+      "dir": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneSkillScriptRemove": "不再自动回放",
+  "phoneSkillScriptRemoveTitle": "不再自动回放这个技能？",
+  "phoneSkillScriptRemoveBody": "脚本会删掉，技能留着，之后由模型一步步做。想找回，可以在技能详情里点「恢复上一版」。",
+  "phoneSkillScriptRemoveConfirm": "不再回放",
+  "phoneSkillScriptRemoved": "已改为由模型一步步做",
+  "phoneSkillScriptRenameTitle": "参数名",
+  "phoneSkillScriptRenameHint": "模型回放时用这个名字传值",
+  "phoneSkillScriptRenamed": "已改名",
+  "phoneSkillScriptGone": "这个技能已经没有回放脚本了。",
   "phoneModeTitle": "选择确认方式",
   "phoneModeMessage": "随时可在设置里更改",
   "phoneModeAsk": "关键步骤先问我",
@@ -10175,6 +10441,7 @@
   "pullRequestDraft": "草稿",
   "pullRequestMerged": "已合并",
   "pullRequestClosed": "已关闭",
+  "pullRequestOpen": "开着",
   "pullRequestChecksShort": "CI {passed}/{total}",
   "@pullRequestChecksShort": {
     "placeholders": {
@@ -10240,6 +10507,15 @@
   },
   "pullRequestChecksNone": "这个提交没有检查",
   "pullRequestChecksTruncated": "只列出了前 100 项",
+  "pullRequestChecksShowRest": "其余 {count} 项",
+  "@pullRequestChecksShowRest": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pullRequestChecksHideRest": "收起",
   "pullRequestReview": "评审",
   "pullRequestReviewNone": "还没有人评审",
   "pullRequestReviewWaiting": "等待评审",
@@ -12535,7 +12811,7 @@
   "speechVoiceFollowHint": "用设置 › 语音里朗读的声音",
   "speechNotSetUp": "朗读的声音还没设置好，去设置 › 语音看看",
   "speechNoCredential": "要先登录 DeepSeek 账号，或在设置里填 API Key",
-  "speechAccountUnusable": "已登录的账号在这里付不了 DeepSeek 语音：当前连接的 DSH 版本较旧（更新后就行），或正经 DSH Remote 中继连接。在设置里填 DeepSeek API Key 就能用",
+  "speechAccountUnusable": "已登录的DeepSeek账号无法直接使用语音功能。\n请填入DeepSeek API Key。",
   "speechSignIn": "DeepSeek 账号用不了语音（可能登录过期，或语音只认 API Key）。重新登录，或在设置里填上 API Key",
   "speechUnauthorized": "DeepSeek API Key 无效，请在设置里检查",
   "speechBalance": "DeepSeek 余额不足",
@@ -12689,6 +12965,12 @@
   "starPromptDone": "已经点过啦",
   "starPromptLater": "下次再说",
   "starSettingsTitle": "给 DSH Go 点个 star",
+  "starMonthTitle": "DSH Go 满月啦⁠~",
+  "@starMonthTitle": {
+    "description": "The one-month anniversary ask's title (shown once to everyone, the public beta's first month). The word joiner keeps the ~ with the word before it."
+  },
+  "starMonthBody": "公测一个月，DSH Go 发了 20 多个版本、加了超多新功能，而且一直免费开源。Star 越多，就有越多人能发现它——满月这天，能不能点一颗支持一下？",
+  "starMonthPlea": "已经有 3.5 万多位朋友点亮了星星，就差你这一颗啦⁠~ 一起助力 AI 普惠的梦想！",
   "hubStartPage": "起始页",
   "hubChatSuggestions": "聊天建议",
   "hubChatSuggestionsHint": "显示起始页的聊天建议",
@@ -17601,6 +17883,30 @@
   "viewUiDialectKindOther": "这部分",
   "viewUiDialectInvalid": "这块内容在网页版查看",
   "viewUiDialectNote": "在网页版查看",
+  "viewShowSource": "看源码",
+  "viewShowRendered": "看效果",
+  "viewPageClosed": "网页已关闭",
+  "viewPreviewBackdrop": "换背景",
+  "viewAudioUnsupported": "这台设备没法在 App 里播放这段音频",
+  "viewZipSummary": "{count} 个文件 · 解压后 {size}",
+  "@viewZipSummary": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "viewZipFilter": "筛选文件",
+  "viewZipNoMatch": "没有匹配的文件",
+  "viewZipEmpty": "压缩包是空的",
+  "viewZipUnreadable": "读不出压缩包里的目录",
+  "viewZipEncrypted": "已加密",
+  "viewAudioBack": "后退 15 秒",
+  "viewAudioForward": "前进 15 秒",
+  "viewPlaybackSpeed": "播放速度",
   "voiceSettingsTitle": "语音",
   "voiceModeAuto": "自动",
   "voiceModeSystem": "系统",
@@ -17783,12 +18089,19 @@
   "wallpaperGuardMotionHint": "播放动图时只调文字颜色，画面不加遮罩",
   "wallpaperPlay": "播放动图",
   "wallpaperPlayHint": "减少动效时只显示第一帧",
+  "wallpaperPlayVideo": "播放视频",
+  "wallpaperPlayVideoHint": "减少动效或轻量模式时只显示第一帧",
+  "wallpaperVolume": "视频声音",
+  "wallpaperReplaceMedia": "更换图片或视频",
   "wallpaperReplace": "更换图片",
   "wallpaperPreview": "预览",
   "wallpaperFooter": "用于首页、对话和抽屉。提亮在浅色模式、压暗在深色模式下各自生效。PNG、JPEG、WebP、GIF，15 MB 以内",
+  "wallpaperFooterMedia": "用于首页、对话和抽屉。提亮在浅色模式、压暗在深色模式下各自生效。图片（PNG、JPEG、WebP、GIF）15 MB 以内，MP4 视频 30 MB 以内，循环播放，声音默认关闭",
   "wallpaperChanged": "壁纸已更换",
   "wallpaperTooLarge": "图片超过 15 MB",
-  "wallpaperUnsupported": "支持 PNG、JPEG 和 WebP",
+  "wallpaperOverLimit": "文件超过 30 MB",
+  "wallpaperUnsupported": "支持 PNG、JPEG、WebP 和 GIF",
+  "wallpaperUnsupportedMedia": "支持 PNG、JPEG、WebP、GIF 和 MP4",
   "wallpaperUnreadable": "无法读取这张图片",
   "wallpaperUnavailable": "无法打开相册",
   "wallpaperBroken": "无法读取",
@@ -17800,7 +18113,7 @@
   "wallpaperSampleAnswer": "适合。周六午后晴，风力 2 级，浪高不到半米，是这周最好的一天。",
   "wallpaperSampleNote": "傍晚降温明显，带一件薄外套。",
   "wallpaperSampleTool": "查了 3 个天气来源",
-  "searchKwWallpaper": "背景,背景图,聊天背景,自定义背景,换背景,模糊,壁纸图片,动图,动态壁纸,GIF",
+  "searchKwWallpaper": "背景,背景图,聊天背景,自定义背景,换背景,模糊,壁纸图片,动图,动态壁纸,GIF,视频壁纸,MP4,壁纸声音",
   "webTitle": "DSH 网页版",
   "webSshAppOnly": "经 SSH 隧道的地址只能在 App 内打开",
   "webRelayUnavailable": "经 DSH Remote 中转时打不开网页版，请在那台电脑上打开",

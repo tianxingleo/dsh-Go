@@ -155,7 +155,7 @@ class _LinuxManagementPageState extends ConsumerState<LinuxManagementPage> {
     final ready = snapshot != null && !view.busy && !view.moving;
     final offline =
         ready &&
-        snapshot?.nativeMemoryRelease == null &&
+        snapshot.nativeMemoryRelease == null &&
         (view.state == OhosLinuxState.disabled ||
             view.state == OhosLinuxState.failed);
     final backupItems = snapshot?.diskBackups ?? const [];
@@ -195,8 +195,9 @@ class _LinuxManagementPageState extends ConsumerState<LinuxManagementPage> {
                       if (await _confirm(
                         l10n.linuxDiskCheck,
                         l10n.linuxRecoverConfirm,
-                      ))
+                      )) {
                         await _linux.manage('recover');
+                      }
                     }
                   : null,
             ),
@@ -224,7 +225,7 @@ class _LinuxManagementPageState extends ConsumerState<LinuxManagementPage> {
             ),
             SettingsTile(
               title: l10n.linuxApplyPackages,
-              onTap: ready && snapshot?.admission == true
+              onTap: ready && snapshot.admission
                   ? () => _linux.manage('applyPackages')
                   : null,
             ),

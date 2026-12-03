@@ -10,8 +10,8 @@ import java.util.concurrent.CopyOnWriteArrayList
  * Holds the per-task app approvals and 本任务免确认 waiver, pause, and the person's interjections
  * for the agent.
  *
- * After a stop, calls are refused until [stopHoldMs] pass without any: the turn that was running
- * gets "已停止" on every retry, and the next turn starts a fresh task. Plain Kotlin (injected clock).
+ * A system stop blocks calls for [stopHoldMs]. After a user stop, retries extend the hold so
+ * an untracked turn cannot immediately restart. Plain Kotlin (injected clock).
  */
 class PhoneTasks(
     private val clock: () -> Long = System::currentTimeMillis,
@@ -93,7 +93,7 @@ class PhoneTasks(
             if (expectedEpoch != null && expectedEpoch != admissionEpoch) return Begin.Refused(STOPPED_MESSAGE)
             val now = clock()
             if (now < stoppedUntil) {
-                stoppedUntil = now + stopHoldMs
+                if (stopSource == StopSource.USER) stoppedUntil = now + stopHoldMs
                 return Begin.Refused(if (stopSource == StopSource.USER) STOPPED_MESSAGE else ENV_STOPPED_MESSAGE)
             }
             interrupted = false
@@ -184,8 +184,6 @@ class PhoneTasks(
     internal fun stopActiveDeferred(reason: String, source: StopSource = StopSource.ENVIRONMENT): Change = synchronized(lock) {
         val now = clock()
         if (active && !idleLocked(now)) return stopLocked(reason, now, source)
-        // A later ambient boundary revokes screen-only recovery without extending the hold.
-        if (now < stoppedUntil && source != StopSource.SCREEN_OFF) { stopSource = source }
         admissionEpoch++
         if (active) endLocked() else lifecycle++
         lock.notifyAll()
@@ -320,11 +318,13 @@ class PhoneTasks(
     }
 
     /** Applying a late waiver and checking its owner are one operation. */
-    fun confirmIfCurrent(owner: Owner, pkg: String? = null, waiveTask: Boolean = false, grant: String? = null): Boolean {
+    fun confirmIfCurrent(owner: Owner, pkg: String? = null, waiveTask: Boolean = false, grant: String? = null,
+                         packages: Set<String> = emptySet()): Boolean {
         var changed = false
         synchronized(lock) {
             if (!owner.active || !currentLocked(owner)) return false
             if (pkg != null) approved += pkg
+            approved += packages
             if (grant != null) grants += grant
             if (waiveTask && !waived) { waived = true; changed = true }
         }

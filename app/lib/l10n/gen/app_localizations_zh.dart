@@ -7368,7 +7368,7 @@ class L10nZh extends L10n {
   String get companionScreen => '陪你看屏幕';
 
   @override
-  String get companionScreenHint => '陪你一起看屏幕，看到有意思的就说出来；屏幕内容不会存下来，她只记得自己刚说过的几句';
+  String get companionScreenHint => '陪你一起看屏幕，看到有意思的就说出来；截图和屏幕上的原文都不会存下来';
 
   @override
   String get companionScreenNeedsAccess => '要先打开手机操控的无障碍，或者允许她录屏';
@@ -7389,6 +7389,15 @@ class L10nZh extends L10n {
 
   @override
   String get companionScreenVisionModel => '看图使用的模型';
+
+  @override
+  String get companionScreenMemory => '看屏时的事也记住';
+
+  @override
+  String get companionScreenMemoryHint => '一起看到的事、她说的话和你的回应，会记成你们的共同回忆和她的日记';
+
+  @override
+  String get companionScreenMemoryNotSaved => '这个选择没能保存，重启后可能会恢复原样';
 
   @override
   String get companionScreenVisionChoose => '选择支持图片的模型';
@@ -10237,6 +10246,43 @@ class L10nZh extends L10n {
   String get featuresPermissionResetDefault => '恢复默认';
 
   @override
+  String get feelSection => '声音与触感';
+
+  @override
+  String get feelHaptics => '触感反馈';
+
+  @override
+  String get feelHapticsHint => '点按和切换时轻震；完成、等你确认、提问、出错各有自己的节奏';
+
+  @override
+  String get feelStreamHaptics => '回复输出时轻震';
+
+  @override
+  String get feelStreamHapticsHint => '回复出来时跟着轻震：文字很轻，新段落稍重，代码更脆，工具开始和返回各一下';
+
+  @override
+  String get feelSounds => '界面音效';
+
+  @override
+  String get feelSoundsHint =>
+      '发送、回复完成或停下、等你确认、提问、出错、拨开关、长按、语音开关和切换模式时的提示音；手机静音时不响';
+
+  @override
+  String get feelLaunchSound => '启动音';
+
+  @override
+  String get feelLaunchSoundHint => '打开 App 时，启动画面配一段短音';
+
+  @override
+  String get searchKwFeelHaptics => '震动,振动,触感,触觉,马达,线性马达,haptic';
+
+  @override
+  String get searchKwFeelSounds => '声音,音效,提示音,完成提示,静音,sound';
+
+  @override
+  String get searchKwFeelLaunchSound => '启动音,开机音,启动音效,启动动画,开屏,launch sound';
+
+  @override
   String get fileImageName => '图片';
 
   @override
@@ -11615,6 +11661,12 @@ class L10nZh extends L10n {
   String get launchBackdropBlack => '黑色';
 
   @override
+  String get launchSound => '播放声音';
+
+  @override
+  String get launchSoundHint => '视频自带的声音，手机静音或振动时不响';
+
+  @override
   String get launchReplace => '更换图片或视频';
 
   @override
@@ -11693,7 +11745,7 @@ class L10nZh extends L10n {
   String get iconShortcutFailed => '没能添加，稍后再试';
 
   @override
-  String get searchKwLaunchScreen => '开屏,启动动画,闪屏,开机画面,欢迎画面';
+  String get searchKwLaunchScreen => '开屏,启动动画,闪屏,开机画面,欢迎画面,启动声音,开屏视频';
 
   @override
   String get searchKwIconShortcut => '快捷方式,自定义图标,桌面图片,换图标';
@@ -14753,6 +14805,19 @@ class L10nZh extends L10n {
   String get phoneSelfCheckTitle => '检查手机操控';
 
   @override
+  String get phoneOperatorModelTitle => '快速操控';
+
+  @override
+  String get phoneOperatorModelHint =>
+      '选一个快的模型后，主模型只交代目标，手机上的每一步交给它来定，思考开到最低。主模型本身就快时，关着反而更快。';
+
+  @override
+  String get phoneOperatorModelOff => '关闭';
+
+  @override
+  String get phoneOperatorModelOffDetail => '主模型直接操作手机';
+
+  @override
   String get phoneSelfCheckTechnicalDetails => '技术详情';
 
   @override
@@ -14763,6 +14828,14 @@ class L10nZh extends L10n {
 
   @override
   String get phoneSelfCheckPartial => '部分自检：仅已观察的项目有结果';
+
+  @override
+  String get phoneTraceSelfCheckScope =>
+      '在本机读取当前屏幕三次，并保存、读回各次调用的计时记录。不会调用模型。这项检查独立于上面的后台自检报告。';
+
+  @override
+  String get phoneTraceSelfCheckTiming =>
+      'T 从发起本轮读屏到实际执行结束，不包含之后的保存与读回。Σ 是三个读取调用区间之和，R = T − Σ。区间完整、有序且 R 非负时，加和检查才通过。实际 0 毫秒保留原值；非零条件单独判断。';
 
   @override
   String get phoneSelfCheckScope =>
@@ -14949,6 +15022,12 @@ class L10nZh extends L10n {
   String get phoneInterruptionStorageError => '无法保存或读取任务结束记录。请重试；这不表示后台资源已清理。';
 
   @override
+  String get phoneInterruptionCorrupt => '旧操作可能已经生效。重建只处理这份损坏的任务记录，不会重放操作。';
+
+  @override
+  String get phoneInterruptionRebuild => '重建记录';
+
+  @override
   String phoneInterruptionHint(int count) {
     return '有 $count 个任务中断或未能保存结束状态，操作结果可能已发生。请先核对；确认仅表示看过提示，不会恢复操作或证明后台资源已清理。';
   }
@@ -14964,6 +15043,13 @@ class L10nZh extends L10n {
 
   @override
   String get phoneLocalOcrTitle => '文字识别';
+
+  @override
+  String get phoneAutoDismissTitle => '自动点掉弹窗';
+
+  @override
+  String get phoneAutoDismissSummary =>
+      '等页面时遇到「跳过」「以后再说」「我知道了」这类按钮，直接点掉，不用再问模型。';
 
   @override
   String get phoneLocalOcrUnknown => '暂时无法读取本机文字识别设置，请刷新后再试。';
@@ -15397,6 +15483,234 @@ class L10nZh extends L10n {
 
   @override
   String get searchKwPhoneSkills => '技能、学会、熟练、沉淀、存成技能、做法';
+
+  @override
+  String get phoneSkillScriptTitle => '回放脚本';
+
+  @override
+  String phoneSkillScriptStepCount(int count) {
+    return '$count 步';
+  }
+
+  @override
+  String get phoneSkillScriptParameters => '参数';
+
+  @override
+  String get phoneSkillScriptStepsTitle => '步骤';
+
+  @override
+  String phoneSkillScriptParamFrom(String label) {
+    return '来自「$label」输入框';
+  }
+
+  @override
+  String get phoneSkillScriptNote =>
+      '脚本是从你成功做过的一次任务里学来的。回放时手机按顺序执行，哪一步对不上就停下，交给模型接着做。';
+
+  @override
+  String get phoneSkillScriptRelearn => '应用更新过。下次回放偏离时会重新学。';
+
+  @override
+  String phoneSkillStepOpen(String app) {
+    return '打开$app';
+  }
+
+  @override
+  String phoneSkillStepTap(String target) {
+    return '点$target';
+  }
+
+  @override
+  String phoneSkillStepLongPress(String target) {
+    return '长按$target';
+  }
+
+  @override
+  String phoneSkillStepType(String target, String text) {
+    return '在$target输入$text';
+  }
+
+  @override
+  String phoneSkillStepTypeFocused(String text) {
+    return '输入$text';
+  }
+
+  @override
+  String get phoneSkillStepSubmit => '并提交';
+
+  @override
+  String phoneSkillStepScroll(String dir) {
+    return '向$dir滑';
+  }
+
+  @override
+  String phoneSkillStepKey(String key) {
+    return '按$key';
+  }
+
+  @override
+  String phoneSkillStepWait(String condition) {
+    return '等到$condition';
+  }
+
+  @override
+  String phoneSkillStepCollect(String target) {
+    return '采集$target里的内容';
+  }
+
+  @override
+  String phoneSkillStepCollectUntil(String target, String until) {
+    return '采集$target里的内容，直到出现$until';
+  }
+
+  @override
+  String get phoneSkillStepRead => '读一下屏幕';
+
+  @override
+  String get phoneSkillStepOptional => '（有就做）';
+
+  @override
+  String phoneSkillStepExpect(String condition) {
+    return '应看到：$condition';
+  }
+
+  @override
+  String phoneSkillConditionExists(String target) {
+    return '出现$target';
+  }
+
+  @override
+  String phoneSkillConditionGone(String target) {
+    return '$target消失';
+  }
+
+  @override
+  String phoneSkillConditionApp(String app) {
+    return '进入$app';
+  }
+
+  @override
+  String get phoneSkillConditionChanged => '界面变化';
+
+  @override
+  String phoneSkillConditionTextEquals(String target, String text) {
+    return '$target显示为$text';
+  }
+
+  @override
+  String get phoneSkillConditionOr => '或';
+
+  @override
+  String get phoneSkillConditionAnd => '且';
+
+  @override
+  String phoneSkillQuoted(String text) {
+    return '「$text」';
+  }
+
+  @override
+  String get phoneSkillTargetAny => '某个控件';
+
+  @override
+  String get phoneSkillTargetFocused => '当前输入框';
+
+  @override
+  String phoneSkillTargetWithin(String target, String container) {
+    return '$container里的$target';
+  }
+
+  @override
+  String phoneSkillTargetIndex(String target, int n) {
+    return '第 $n 个$target';
+  }
+
+  @override
+  String get phoneSkillRoleButton => '按钮';
+
+  @override
+  String get phoneSkillRoleInput => '输入框';
+
+  @override
+  String get phoneSkillRoleList => '列表';
+
+  @override
+  String get phoneSkillRoleTab => '标签';
+
+  @override
+  String get phoneSkillRoleSwitch => '开关';
+
+  @override
+  String get phoneSkillRoleCheckbox => '勾选框';
+
+  @override
+  String get phoneSkillRoleImage => '图片';
+
+  @override
+  String get phoneSkillRoleLink => '链接';
+
+  @override
+  String get phoneSkillDirUp => '上';
+
+  @override
+  String get phoneSkillDirDown => '下';
+
+  @override
+  String get phoneSkillDirLeft => '左';
+
+  @override
+  String get phoneSkillDirRight => '右';
+
+  @override
+  String get phoneSkillKeyBack => '返回键';
+
+  @override
+  String get phoneSkillKeyHome => '主页键';
+
+  @override
+  String get phoneSkillKeyEnter => '回车';
+
+  @override
+  String phoneSkillConditionGroup(String text) {
+    return '（$text）';
+  }
+
+  @override
+  String phoneSkillStepPageCap(int pages) {
+    return '，最多翻 $pages 页';
+  }
+
+  @override
+  String phoneSkillStepScrollIn(String target, String dir) {
+    return '在$target里向$dir滑';
+  }
+
+  @override
+  String get phoneSkillScriptRemove => '不再自动回放';
+
+  @override
+  String get phoneSkillScriptRemoveTitle => '不再自动回放这个技能？';
+
+  @override
+  String get phoneSkillScriptRemoveBody =>
+      '脚本会删掉，技能留着，之后由模型一步步做。想找回，可以在技能详情里点「恢复上一版」。';
+
+  @override
+  String get phoneSkillScriptRemoveConfirm => '不再回放';
+
+  @override
+  String get phoneSkillScriptRemoved => '已改为由模型一步步做';
+
+  @override
+  String get phoneSkillScriptRenameTitle => '参数名';
+
+  @override
+  String get phoneSkillScriptRenameHint => '模型回放时用这个名字传值';
+
+  @override
+  String get phoneSkillScriptRenamed => '已改名';
+
+  @override
+  String get phoneSkillScriptGone => '这个技能已经没有回放脚本了。';
 
   @override
   String get phoneModeTitle => '选择确认方式';
@@ -17558,6 +17872,9 @@ class L10nZh extends L10n {
   String get pullRequestClosed => '已关闭';
 
   @override
+  String get pullRequestOpen => '开着';
+
+  @override
   String pullRequestChecksShort(int passed, int total) {
     return 'CI $passed/$total';
   }
@@ -17628,6 +17945,14 @@ class L10nZh extends L10n {
 
   @override
   String get pullRequestChecksTruncated => '只列出了前 100 项';
+
+  @override
+  String pullRequestChecksShowRest(int count) {
+    return '其余 $count 项';
+  }
+
+  @override
+  String get pullRequestChecksHideRest => '收起';
 
   @override
   String get pullRequestReview => '评审';
@@ -21302,7 +21627,7 @@ class L10nZh extends L10n {
 
   @override
   String get speechAccountUnusable =>
-      '已登录的账号在这里付不了 DeepSeek 语音：当前连接的 DSH 版本较旧（更新后就行），或正经 DSH Remote 中继连接。在设置里填 DeepSeek API Key 就能用';
+      '已登录的DeepSeek账号无法直接使用语音功能。\n请填入DeepSeek API Key。';
 
   @override
   String get speechSignIn =>
@@ -21646,6 +21971,16 @@ class L10nZh extends L10n {
 
   @override
   String get starSettingsTitle => '给 DSH Go 点个 star';
+
+  @override
+  String get starMonthTitle => 'DSH Go 满月啦⁠~';
+
+  @override
+  String get starMonthBody =>
+      '公测一个月，DSH Go 发了 20 多个版本、加了超多新功能，而且一直免费开源。Star 越多，就有越多人能发现它——满月这天，能不能点一颗支持一下？';
+
+  @override
+  String get starMonthPlea => '已经有 3.5 万多位朋友点亮了星星，就差你这一颗啦⁠~ 一起助力 AI 普惠的梦想！';
 
   @override
   String get hubStartPage => '起始页';
@@ -28781,6 +29116,50 @@ class L10nZh extends L10n {
   String get viewUiDialectNote => '在网页版查看';
 
   @override
+  String get viewShowSource => '看源码';
+
+  @override
+  String get viewShowRendered => '看效果';
+
+  @override
+  String get viewPageClosed => '网页已关闭';
+
+  @override
+  String get viewPreviewBackdrop => '换背景';
+
+  @override
+  String get viewAudioUnsupported => '这台设备没法在 App 里播放这段音频';
+
+  @override
+  String viewZipSummary(int count, String size) {
+    return '$count 个文件 · 解压后 $size';
+  }
+
+  @override
+  String get viewZipFilter => '筛选文件';
+
+  @override
+  String get viewZipNoMatch => '没有匹配的文件';
+
+  @override
+  String get viewZipEmpty => '压缩包是空的';
+
+  @override
+  String get viewZipUnreadable => '读不出压缩包里的目录';
+
+  @override
+  String get viewZipEncrypted => '已加密';
+
+  @override
+  String get viewAudioBack => '后退 15 秒';
+
+  @override
+  String get viewAudioForward => '前进 15 秒';
+
+  @override
+  String get viewPlaybackSpeed => '播放速度';
+
+  @override
   String get voiceSettingsTitle => '语音';
 
   @override
@@ -29111,6 +29490,18 @@ class L10nZh extends L10n {
   String get wallpaperPlayHint => '减少动效时只显示第一帧';
 
   @override
+  String get wallpaperPlayVideo => '播放视频';
+
+  @override
+  String get wallpaperPlayVideoHint => '减少动效或轻量模式时只显示第一帧';
+
+  @override
+  String get wallpaperVolume => '视频声音';
+
+  @override
+  String get wallpaperReplaceMedia => '更换图片或视频';
+
+  @override
   String get wallpaperReplace => '更换图片';
 
   @override
@@ -29121,13 +29512,23 @@ class L10nZh extends L10n {
       '用于首页、对话和抽屉。提亮在浅色模式、压暗在深色模式下各自生效。PNG、JPEG、WebP、GIF，15 MB 以内';
 
   @override
+  String get wallpaperFooterMedia =>
+      '用于首页、对话和抽屉。提亮在浅色模式、压暗在深色模式下各自生效。图片（PNG、JPEG、WebP、GIF）15 MB 以内，MP4 视频 30 MB 以内，循环播放，声音默认关闭';
+
+  @override
   String get wallpaperChanged => '壁纸已更换';
 
   @override
   String get wallpaperTooLarge => '图片超过 15 MB';
 
   @override
-  String get wallpaperUnsupported => '支持 PNG、JPEG 和 WebP';
+  String get wallpaperOverLimit => '文件超过 30 MB';
+
+  @override
+  String get wallpaperUnsupported => '支持 PNG、JPEG、WebP 和 GIF';
+
+  @override
+  String get wallpaperUnsupportedMedia => '支持 PNG、JPEG、WebP、GIF 和 MP4';
 
   @override
   String get wallpaperUnreadable => '无法读取这张图片';
@@ -29163,7 +29564,8 @@ class L10nZh extends L10n {
   String get wallpaperSampleTool => '查了 3 个天气来源';
 
   @override
-  String get searchKwWallpaper => '背景,背景图,聊天背景,自定义背景,换背景,模糊,壁纸图片,动图,动态壁纸,GIF';
+  String get searchKwWallpaper =>
+      '背景,背景图,聊天背景,自定义背景,换背景,模糊,壁纸图片,动图,动态壁纸,GIF,视频壁纸,MP4,壁纸声音';
 
   @override
   String get webTitle => 'DSH 网页版';

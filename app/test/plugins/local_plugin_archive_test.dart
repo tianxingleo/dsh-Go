@@ -64,7 +64,7 @@ void main() {
       ),
     );
     expect(staged.specFor(direct: false), staged.spec);
-    expect(staged.specFor(direct: true), guest.file(staged.spec).path);
+    expect(File(staged.specFor(direct: true)).uri, guest.file(staged.spec).uri);
     expect(await guest.file(staged.spec).readAsBytes(), bytes);
     expect(await source.readAsBytes(), bytes);
   });

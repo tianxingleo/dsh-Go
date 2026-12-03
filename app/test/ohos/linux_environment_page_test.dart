@@ -76,6 +76,12 @@ class _Runtime extends OhosLinuxRuntime {
   }
 
   @override
+  Future<OhosLinuxSnapshot> manage(
+    String action, [
+    Map<String, Object?> arguments = const {},
+  ]) => throw UnimplementedError();
+
+  @override
   Future<OhosLinuxSnapshot> runPrivateGuest({
     required OhosLinuxSnapshot scope,
     required List<String> argv,
