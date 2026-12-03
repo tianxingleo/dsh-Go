@@ -310,6 +310,56 @@ def compose_linux_assets(composer, directory):
     return verified
 
 
+def compose_native_pure(composer, bundle):
+    if bundle.is_symlink() or not bundle.is_dir():
+        raise ValueError('Native pure bundle must be a regular directory')
+    manifest = bundle / 'manifest.json'
+    if manifest.is_symlink() or not manifest.is_file():
+        raise ValueError('Native pure bundle manifest is missing')
+    manifest_bytes = manifest.read_bytes()
+    data = json.loads(manifest_bytes)
+    if data['schema'] != 1 or data['python'] != '3.12':
+        raise ValueError('Unsupported native pure bundle schema/version')
+    prefix = 'runtime/ohos/native-tools/pure/'
+    seen = {'manifest.json'}
+    for row in data['files']:
+        name = row['path']
+        safe_path(name)
+        if name in seen or (name != 'python-wheels.lock' and not name.startswith('site-packages/')):
+            raise ValueError('Unexpected native pure bundle member: ' + name)
+        seen.add(name)
+        destination = prefix + name
+        for parent in (bundle / name).relative_to(bundle).parents:
+            if (bundle / parent).is_symlink():
+                raise ValueError('Native pure bundle contains a symlink directory')
+        composer.add(bundle / name, bundle, 'native-pure-bundle', destination)
+        if composer.payload.get(destination) != {**row, 'path': destination}:
+            raise ValueError('Native pure bundle member differs from manifest: ' + name)
+    if {path.relative_to(bundle).as_posix() for path in records(bundle)} != seen or 'python-wheels.lock' not in seen:
+        raise ValueError('Native pure bundle contents differ from manifest')
+    composer.add(manifest, bundle, 'native-pure-bundle', prefix + 'manifest.json')
+    if composer.payload[prefix + 'manifest.json']['sha256'] != digest(manifest_bytes):
+        raise ValueError('Native pure bundle manifest changed during composition')
+
+
+def compose_native_python(composer, bundle):
+    spec = importlib.util.spec_from_file_location('ohos_native_python_bundle', Path(__file__).with_name('native-python-bundle.py'))
+    helper = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(helper)
+    bundle = bundle.resolve(strict=True)
+    manifest, libraries, assets = helper.load_stage(bundle)
+    for row in assets:
+        destination = helper.PREFIX + ('cacert.pem' if row['path'] == 'python/cacert.pem' else row['path'])
+        composer.add(bundle / row['path'], bundle, 'native-python-bundle', destination)
+        if composer.payload[destination] != {**row, 'path': destination}:
+            raise ValueError('Native Python input changed during composition')
+    destination = helper.PREFIX + 'manifest.json'
+    composer.add(bundle / 'manifest.json', bundle, 'native-python-bundle', destination)
+    if composer.payload[destination]['sha256'] != digest(manifest):
+        raise ValueError('Native Python input manifest changed during composition')
+    return [Path(row['path']).name for row in libraries]
+
+
 def checked_lock(prefix: Path, expected: str):
     data = (prefix / 'package-lock.json').read_bytes()
     if digest(data) != expected:
@@ -467,11 +517,25 @@ def assemble(args):
                 composer.add(source, repo, 'repository', source.relative_to(repo).as_posix())
         if args.python_bundle:
             compose_python(composer, args.python_bundle, source_runtime, repo)
+        for name in ('install-pure.py', 'tool_network.py'):
+            resource = source_runtime / 'native-tools' / name
+            composer.add(resource, repo, 'repository', resource.relative_to(repo).as_posix())
+        if getattr(args, 'native_pure_bundle', None):
+            compose_native_pure(composer, args.native_pure_bundle)
+        native_python = compose_native_python(composer, args.native_python_bundle) if getattr(args, 'native_python_bundle', None) else None
         linux_assets = compose_linux_assets(composer, args.linux_assets) if args.linux_assets else None
+        without_linux = getattr(args, 'without_linux', False)
+        if without_linux:
+            if linux_assets is not None:
+                raise ValueError('A runtime without Linux cannot contain guest assets')
+            marker = staging / 'linux-disabled.json'
+            marker.write_bytes(b'{"disabled":1}\n')
+            composer.add(marker, staging, 'without-linux', 'runtime/ohos/linux/disabled.json')
         for name in ('preload.mjs', 'node-version.json'):
             composer.add(source_runtime / name, repo, 'repository', 'runtime/ohos/' + name)
-        composer.add(source_runtime / 'linux/native/THIRD-PARTY-NOTICES.txt', repo, 'repository',
-                     'runtime/ohos/licenses/tinyemu-2019-12-21-NOTICES.txt')
+        if not without_linux:
+            composer.add(source_runtime / 'linux/native/THIRD-PARTY-NOTICES.txt', repo, 'repository',
+                         'runtime/ohos/licenses/tinyemu-2019-12-21-NOTICES.txt')
         helper = source_runtime / 'native/hap-loader'
         for name in ('index.cjs', 'package.json'):
             composer.add(helper / name, repo, 'repository', 'node_modules/@dsh-go/ohos-native/' + name)
@@ -581,6 +645,8 @@ def assemble(args):
                   'compileCache': 'HostOptions.cacheDir/node-compile-cache; never part of immutable rawfile'}
         if linux_assets:
             report['linuxAssets'] = linux_assets
+        if native_python:
+            report['nativePythonLibraries'] = ['libdsh_native_process.so', 'libdsh_workspace_grants.so', *native_python]
         (staging / 'composition-report.json').write_bytes(json_bytes(report))
         os.rename(staging, output)
         return report
@@ -595,7 +661,11 @@ def main():
     for name in ('dsh-prefix', 'process-prefix', 'target-report', 'prepared-inputs', 'regex-artifact', 'esbuild-prefix', 'imports-report', 'out'):
         parser.add_argument('--' + name, type=Path, required=True)
     parser.add_argument('--python-bundle', type=Path, help='Verified CPython bundle from prepare-bundle.py; optional')
-    parser.add_argument('--linux-assets', type=Path, help='Trusted six-file assets directory from build-linux-assets.py; optional')
+    parser.add_argument('--native-pure-bundle', type=Path, help='Experimental CPython 3.12 pure wheel bundle; optional')
+    parser.add_argument('--native-python-bundle', type=Path, help='Isolated CPython 3.12 stage from stage-native-python.py; optional')
+    linux = parser.add_mutually_exclusive_group()
+    linux.add_argument('--linux-assets', type=Path, help='Trusted six-file assets directory from build-linux-assets.py; optional')
+    linux.add_argument('--without-linux', action='store_true', help='Build an experimental runtime without TinyEMU')
     parser.add_argument('--node', type=Path, required=True)
     parser.add_argument('--runtime-core', type=Path, required=True,
                         help='Actual RuntimeCore.ets consumer; type syntax is erased for Linux validation')

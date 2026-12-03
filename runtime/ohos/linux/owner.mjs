@@ -1,15 +1,17 @@
 import { constants, createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, open } from 'node:fs/promises';
+import { mkdir, open, rm } from 'node:fs/promises';
 import { join, isAbsolute } from 'node:path';
 import { createHash } from 'node:crypto';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { downloadLinuxBase } from './base-download.mjs';
+import { downloadLinuxBase, retainLegacyLinuxBase } from './base-download.mjs';
 import { prepareLinuxImages } from './prepare-images.mjs';
 import { loadLinuxNative } from './native-session.mjs';
 import { LinuxRuntimeBackend } from './backend.mjs';
 import { linuxHostLock } from './host-paths.mjs';
-import { openLinuxInstance, discardLinuxInstance, cleanGuestClose } from './instance.mjs';
+import { openLinuxInstance, discardLinuxInstance, backupLinuxInstance, cleanGuestClose } from './instance.mjs';
+import { directory as checkedDirectory } from './vault.mjs';
+import { dirname } from 'node:path';
 
 const error=(code,message)=>Object.assign(new Error(message),{code});
 const deferred=()=>{const d=Promise.withResolvers();d.promise.catch(()=>{});return d;};
@@ -24,11 +26,19 @@ async function copyAsset(asset,destination,signal){
 export class LinuxInstallationOwner {
   state='idle';backend=undefined;active=undefined;nativeRetirement=undefined;
   #options;#internals;#promise;#session;#backend;#instance;#attempt;#epoch;#persistentId=null;#bootMode=null;#abort=new AbortController();#cleanup;#published=false;#retainedExisting=false;#disposed=false;#transportDebt=false;#creationQuarantined=false;
+  #recoveryStaging;
   constructor(options,internals={}){
     const {directory,manifest,nativeLibraryDirectory,exports=[],bootTimeoutMs=180000,onProgress=()=>{}}=options??{};
     if(!isAbsolute(directory??'')||!isAbsolute(nativeLibraryDirectory??'')||!manifest||!['bios','kernel','tools','bootstrap','empty'].every(key=>validAsset(manifest[key]))||!Number.isFinite(bootTimeoutMs)||bootTimeoutMs<=0||bootTimeoutMs>2147483647||typeof onProgress!=='function'||!Array.isArray(exports)||exports.length>4||!exports.every((item,index)=>item?.tag==='dsh'+index&&isAbsolute(item.path??'')))throw new TypeError('Trusted private directory, native directory, App exports and pinned Linux assets are required');
     const pinned=Object.freeze(Object.fromEntries(['bios','kernel','tools','bootstrap','empty','archive'].map(key=>[key,Object.freeze({...manifest[key]})])));
-    this.#options={directory,manifest:pinned,nativeLibraryDirectory,exports:Object.freeze(exports.map(({tag,path})=>Object.freeze({tag,path}))),bootTimeoutMs,onProgress};this.#internals=internals;
+    const { memoryMiB = 512, diskMiB, repair = false, compatible = [], persistentCache, vault, restore } = options;
+    if (![256, 384, 512, 768, 1024].includes(memoryMiB) ||
+        (diskMiB !== undefined && ![512, 1024, 2048, 4096].includes(diskMiB)) ||
+        typeof repair !== 'boolean' || !Array.isArray(compatible) || compatible.some(id=>!(/^[a-f0-9]{64}$/).test(id)) ||
+        (persistentCache !== undefined && !isAbsolute(persistentCache)) ||
+        (restore !== undefined && (!isAbsolute(vault ?? '') || typeof restore !== 'string'))) throw new TypeError('Invalid Linux resource or recovery settings');
+    this.#options={directory,manifest:pinned,nativeLibraryDirectory,exports:Object.freeze(exports.map(({tag,path})=>Object.freeze({tag,path}))),
+      bootTimeoutMs,onProgress,memoryMiB,diskMiB,repair,compatible:Object.freeze([...compatible]),persistentCache,vault,restore};this.#internals=internals;
   }
   get persistentInstanceId(){return this.#persistentId;}
   get bootMode(){return this.#bootMode;}
@@ -43,30 +53,43 @@ export class LinuxInstallationOwner {
     this.#promise=this.#install().finally(()=>signal?.removeEventListener('abort',abort));this.#promise.catch(()=>{});return this.#promise;
   }
   async #install(){
-    const signal=this.#abort.signal,{directory,manifest,nativeLibraryDirectory,exports,bootTimeoutMs}=this.#options;
+    const signal=this.#abort.signal,{directory,manifest,nativeLibraryDirectory,exports,bootTimeoutMs,memoryMiB,diskMiB,repair,compatible,persistentCache,vault,restore}=this.#options;
     try{
       signal.throwIfAborted();
-      this.#instance=await openLinuxInstance({directory,manifest,lockExclusive:this.#internals.lockExclusive??linuxHostLock()},this.#internals.instance);
+      this.#instance=await openLinuxInstance({directory,manifest,lockExclusive:this.#internals.lockExclusive??linuxHostLock(),
+        diskBytes:diskMiB===undefined?undefined:diskMiB*1024*1024,repair,compatible,signal,vault,restore},this.#internals.instance);
       const store=this.#instance;
-      this.#retainedExisting=store.existing;this.#attempt=store.directory;this.#persistentId=store.persistentInstanceId;this.#bootMode=store.existing?'resume':'install';
+      this.#retainedExisting=store.existing;this.#attempt=store.directory;this.#persistentId=store.persistentInstanceId;this.#bootMode=store.existing||store.storageMode?'resume':'install';
       const epoch=this.#epoch=store.epoch;let images;
-      const paths=Object.fromEntries(['bios','kernel','tools'].map(name=>[name,join(this.#attempt,name+'.bin')]));
+      const paths=Object.fromEntries(['bios','kernel','tools'].map(name=>[name,store.runtimeAssets?manifest[name].path:join(this.#attempt,name+'.bin')]));
       signal.throwIfAborted();
-      if(store.existing){this.state='resuming';this.#progress('resume-start');}
+      if(persistentCache){
+        await checkedDirectory(dirname(persistentCache));await checkedDirectory(persistentCache);
+        if(store.existing)await retainLegacyLinuxBase(persistentCache,this.#attempt,manifest.archive,signal);
+      }
+      if(!store.existing)await mkdir(join(this.#attempt,'spill'),{mode:0o700});
+      if(store.existing||store.storageMode){
+        this.state='resuming';this.#progress(store.storageMode?'recovery-check':'resume-start');
+        if(store.storageMode){
+          images=await prepareLinuxImages({directory:this.#attempt,bootstrap:manifest.bootstrap,recovery:true,signal});
+          this.#recoveryStaging=images.directory;
+        }
+      }
       else{
         this.state='downloading';this.#progress('download-start');
-        const base=await downloadLinuxBase({directory:join(this.#attempt,'download'),artifact:manifest.archive,signal,onProgress:event=>this.#progress(event.stage,event)},this.#internals.download??{});
+        const base=await downloadLinuxBase({directory:persistentCache??join(this.#attempt,'download'),artifact:manifest.archive,signal,onProgress:event=>this.#progress(event.stage,event)},this.#internals.download??{});
         this.state='preparing';this.#progress('prepare-start');
         images=await prepareLinuxImages({directory:this.#attempt,bootstrap:manifest.bootstrap,empty:manifest.empty,archive:{path:base.path,bytes:manifest.archive.bytes,sha256:manifest.archive.sha256},signal,onProgress:event=>this.#progress(event.stage,event)});
         await store.prepared(images.target);
         for(const name of ['bios','kernel','tools'])await copyAsset(manifest[name],paths[name],signal);
-        await mkdir(join(this.#attempt,'spill'),{mode:0o700});
       }
-      const config={version:1,machine:'riscv64',memory_size:512,bios:paths.bios,kernel:paths.kernel,cmdline:`console=hvc0 root=/dev/vda ${store.existing?'rw':'ro'} init=/sbin/dsh-init dsh.epoch=${epoch} dsh.time=${Math.floor(Date.now()/1000)}`,
-        ...(store.existing?{drive0:{file:store.target}}:{drive0:{file:images.bootstrap,readOnly:true},drive1:{file:images.archive,readOnly:true},drive2:{file:store.target},drive3:{file:paths.tools,readOnly:true}}),eth0:{driver:'user'},
+      const direct=store.existing&&!store.storageMode;
+      const storage=store.storageMode??(!store.existing&&store.size>manifest.empty.expandedBytes?'install-grow':null);
+      const config={version:1,machine:'riscv64',memory_size:memoryMiB,bios:paths.bios,kernel:paths.kernel,cmdline:`console=hvc0 root=/dev/vda ${direct?'rw':'ro'} init=/sbin/dsh-init dsh.epoch=${epoch} dsh.time=${Math.floor(Date.now()/1000)}${storage?' dsh.storage='+storage:''}`,
+        ...(direct?{drive0:{file:store.target}}:{drive0:{file:images.bootstrap,readOnly:true},drive1:{file:images.archive??paths.tools,readOnly:true},drive2:{file:store.target},drive3:{file:paths.tools,readOnly:true}}),eth0:{driver:'user'},
         // App-owned host directories over virtio-9p; each job mounts only its own.
         ...Object.fromEntries(exports.map((item,index)=>['fs'+index,{tag:item.tag,file:item.path}]))};
-      const configPath=await store.config(store.existing?'resume.cfg':'guest.cfg',config);
+      const configPath=await store.config(store.existing||store.storageMode?'resume.cfg':'guest.cfg',config);
       signal.throwIfAborted();
       // Consuming clean is a confirmed file+directory commit BEFORE native can
       // open the writable target. A crashed process leaves booting, never clean.
@@ -88,7 +111,7 @@ export class LinuxInstallationOwner {
       // Publication is data, and happens only after actual 903 opened. It does
       // not authorize workspace mounts or assert full VM deallocation/restart.
       const descriptor={version:2,persistentInstanceId:this.#persistentId,bootMode:this.#bootMode,epoch,directory:this.#attempt,target:store.target,archiveSha256:manifest.archive.sha256,state:'opened-private-guest',workspaceLease:false};
-      signal.throwIfAborted();await store.active();this.#published=true;signal.throwIfAborted();
+      signal.throwIfAborted();await store.active(epoch);this.#published=true;signal.throwIfAborted();
       this.active=Object.freeze(descriptor);this.backend=this.#backend;this.state='active';this.#progress('opened-private-guest');return {backend:this.backend,active:this.active};
     }catch(cause){this.#retainedExisting||=cause.linuxDataRetained===true;await this.#retireAndClean();throw cause;}
   }
@@ -106,6 +129,8 @@ export class LinuxInstallationOwner {
       try{
         if(this.#published&&retired&&guestClose){await this.#instance.clean(closed);cleanCheckpoint=true;}
         else if(this.#instance&&!this.#published&&!this.#retainedExisting&&retired){await this.#instance.removeUnpublished();filesRemoved=true;}
+        else if(this.#instance&&!this.#published&&retired)await this.#instance.rollbackCandidate();
+        if(this.#recoveryStaging&&retired)await rm(this.#recoveryStaging,{recursive:true,force:true});
       }catch(cause){fault??=cause;}
       if(retired&&this.#instance){try{await this.#instance.release();}catch(cause){fault??=cause;retired=false;cleanCheckpoint=false;}}
       if(retired)this.state=this.#session?'stopped-quarantined':'cancelled-before-vm';
@@ -122,6 +147,11 @@ export const createLinuxInstallationOwner=(options)=>new LinuxInstallationOwner(
 export function discardLinuxInstallation({directory},internals={}){
   if(!isAbsolute(directory??''))throw new TypeError('Trusted private directory is required');
   return discardLinuxInstance({directory,lockExclusive:internals.lockExclusive??linuxHostLock()},internals.instance);
+}
+
+export function backupLinuxInstallation({directory,vault},internals={}){
+  if(!isAbsolute(directory??'')||!isAbsolute(vault??''))throw new TypeError('Trusted private directories are required');
+  return backupLinuxInstance({directory,vault,lockExclusive:internals.lockExclusive??linuxHostLock()},internals.instance);
 }
 
 // Fixed signed-resource layout. Only the host runtime publication supplies this

@@ -21654,6 +21654,168 @@ abstract class L10n {
   /// **'手动'**
   String get linuxProxyManual;
 
+  /// No description provided for @linuxProxyHost.
+  ///
+  /// In zh, this message translates to:
+  /// **'宿主转发'**
+  String get linuxProxyHost;
+
+  /// No description provided for @linuxProxyHostHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'通过本机宿主访问 PyPI、GitHub 和支持的 Alpine 下载源，适用于 Linux 域名解析异常时。'**
+  String get linuxProxyHostHint;
+
+  /// No description provided for @linuxManagementTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'磁盘与软件包'**
+  String get linuxManagementTitle;
+
+  /// No description provided for @linuxManagementFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'操作失败。请检查 Linux 状态、剩余空间或软件包依赖。'**
+  String get linuxManagementFailed;
+
+  /// No description provided for @linuxCapacityTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'虚拟机资源'**
+  String get linuxCapacityTitle;
+
+  /// No description provided for @linuxCapacityHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'下次启动 Linux 时生效。磁盘只能扩容，扩容和恢复需要为旧盘副本预留空间。'**
+  String get linuxCapacityHint;
+
+  /// No description provided for @linuxMemoryCapacity.
+  ///
+  /// In zh, this message translates to:
+  /// **'虚拟机内存'**
+  String get linuxMemoryCapacity;
+
+  /// No description provided for @linuxDiskCapacity.
+  ///
+  /// In zh, this message translates to:
+  /// **'磁盘容量'**
+  String get linuxDiskCapacity;
+
+  /// No description provided for @linuxDiskCurrent.
+  ///
+  /// In zh, this message translates to:
+  /// **'沿用当前容量'**
+  String get linuxDiskCurrent;
+
+  /// No description provided for @linuxBackupTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'磁盘备份与恢复'**
+  String get linuxBackupTitle;
+
+  /// No description provided for @linuxBackupHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'关闭 Linux，再重新打开 App 后可以备份或恢复。备份保存在独立的鸿蒙宿主目录。'**
+  String get linuxBackupHint;
+
+  /// No description provided for @linuxCreateBackup.
+  ///
+  /// In zh, this message translates to:
+  /// **'备份当前磁盘'**
+  String get linuxCreateBackup;
+
+  /// No description provided for @linuxDiskCheck.
+  ///
+  /// In zh, this message translates to:
+  /// **'检查并恢复磁盘'**
+  String get linuxDiskCheck;
+
+  /// No description provided for @linuxRecoverConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'在原磁盘的副本上运行文件系统检查。只有副本成功启动才会切换，原盘将保留。'**
+  String get linuxRecoverConfirm;
+
+  /// No description provided for @linuxRestoreBackup.
+  ///
+  /// In zh, this message translates to:
+  /// **'从备份恢复'**
+  String get linuxRestoreBackup;
+
+  /// No description provided for @linuxExportBackup.
+  ///
+  /// In zh, this message translates to:
+  /// **'导出磁盘备份'**
+  String get linuxExportBackup;
+
+  /// No description provided for @linuxExportBackupHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'将磁盘和校验清单写入 App 工作区的 dsh-linux-backups。磁盘可能包含私有文件。'**
+  String get linuxExportBackupHint;
+
+  /// No description provided for @linuxRestoreConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'使用这份备份启动 Linux。当前磁盘会保留，备份副本会先进行完整性检查。'**
+  String get linuxRestoreConfirm;
+
+  /// No description provided for @linuxPackagesTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'离线软件包'**
+  String get linuxPackagesTitle;
+
+  /// No description provided for @linuxImportPackage.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入软件包'**
+  String get linuxImportPackage;
+
+  /// No description provided for @linuxImportPackageHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'把可信的 wheel、APK 或 dsh-toolbox-node.zip 放到 App 工作区的 dsh-linux-import 文件夹，再输入文件名。'**
+  String get linuxImportPackageHint;
+
+  /// No description provided for @linuxPackageDigest.
+  ///
+  /// In zh, this message translates to:
+  /// **'软件包 SHA-256'**
+  String get linuxPackageDigest;
+
+  /// No description provided for @linuxPackageInvalid.
+  ///
+  /// In zh, this message translates to:
+  /// **'软件包文件名或校验值不符合格式。'**
+  String get linuxPackageInvalid;
+
+  /// No description provided for @linuxPackageRemove.
+  ///
+  /// In zh, this message translates to:
+  /// **'移出离线软件包缓存'**
+  String get linuxPackageRemove;
+
+  /// No description provided for @linuxApplyPackages.
+  ///
+  /// In zh, this message translates to:
+  /// **'应用离线软件包'**
+  String get linuxApplyPackages;
+
+  /// No description provided for @linuxPackagesReady.
+  ///
+  /// In zh, this message translates to:
+  /// **'离线软件包已应用。'**
+  String get linuxPackagesReady;
+
+  /// No description provided for @linuxPackagesHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'缓存独立于 Linux 磁盘。下次开启时会自动应用，依赖文件也需要放入缓存。'**
+  String get linuxPackagesHint;
+
   /// No description provided for @linuxProxyHttp.
   ///
   /// In zh, this message translates to:

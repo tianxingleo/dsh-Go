@@ -11,7 +11,7 @@ def main():
  p=argparse.ArgumentParser(description=__doc__)
  for name in ['sdk-native','compiler','node-headers','napi-rename-header','libnode','output']:p.add_argument('--'+name,required=True,type=Path)
  p.add_argument('--cxx-flag',action='append',default=[]);p.add_argument('--ld-flag',action='append',default=[])
- a=p.parse_args();sdk=a.sdk_native.resolve();headers=a.node_headers.resolve();lib=a.libnode.resolve();rename=a.napi_rename_header.resolve();out=a.output.resolve();compiler=a.compiler.resolve()
+ a=p.parse_args();sdk=a.sdk_native.resolve();headers=a.node_headers.resolve();lib=a.libnode.resolve();rename=a.napi_rename_header.resolve();out=a.output.resolve();compiler=a.compiler.absolute()
  readelf=sdk/'llvm/bin/llvm-readelf'
  for item in [compiler,readelf,headers/'node_api.h',headers/'node_version.h',lib,rename,sdk/'sysroot/usr/include/dlfcn.h']:
   if not item.is_file():p.error('Missing input: '+str(item))
@@ -21,7 +21,12 @@ def main():
  napi_isolation.verify(headers,rename,lib,readelf)
  if out.exists():p.error('fresh output directory required')
  out.mkdir(parents=True);target=out/'libdsh_workspace_grants.so'
- cmd=[str(compiler),'--target=aarch64-linux-ohos',f'--sysroot={sdk/"sysroot"}',*a.cxx_flag,'-std=c++17','-O2','-g0','-fPIC','-fvisibility=hidden','-shared','-DNAPI_VERSION=8','-include',str(rename),'-I',str(headers),str(HERE/'addon.cc'),*a.ld_flag,'-L',str(lib.parent),'-lnode','-ldl','-Wl,-z,defs','-Wl,-soname,libdsh_workspace_grants.so','-o',str(target)]
+ cmd=[str(compiler),'--target=aarch64-linux-ohos',f'--sysroot={sdk/"sysroot"}',*a.cxx_flag,
+      '-std=c++17','-O2','-g0','-fPIC','-fvisibility=hidden','-shared','-stdlib=libc++',
+      '--rtlib=compiler-rt','--unwindlib=libunwind',
+      '-DNAPI_VERSION=8','-include',str(rename),'-I',str(headers),str(HERE/'addon.cc'),
+      *a.ld_flag,'-L',str(lib.parent),'-lnode','-ldl','-static-libstdc++','-Wl,--exclude-libs,ALL',
+      '-Wl,-z,defs','-Wl,-soname,libdsh_workspace_grants.so','-o',str(target)]
  subprocess.run(cmd,check=True)
  isolation=napi_isolation.verify(headers,rename,lib,readelf,target,'addon')
  digest=lambda q:hashlib.sha256(q.read_bytes()).hexdigest()

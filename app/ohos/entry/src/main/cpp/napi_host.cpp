@@ -9,6 +9,12 @@
 #include <dlfcn.h>
 #include <cmath>
 #include <cstring>
+#ifdef DSH_OHOS_NATIVE_PROBE
+#include <mutex>
+#include <thread>
+
+extern "C" int DshNativeProbe(const char* scratch, char* output, size_t capacity);
+#endif
 #include "../../../../../../runtime/ohos/host/phone_contract.h"
 
 extern "C" int dsh_node_start(int argc, char** argv);
@@ -99,7 +105,24 @@ napi_value Start(napi_env env, napi_callback_info info) {
     if (dlopen("libnode.so", RTLD_NOW | RTLD_NOLOAD | RTLD_GLOBAL) == nullptr) {
       throw dsh::HostError("ERR_OHOS_HOST_NODE_SYMBOLS", "The embedded Node library could not be made global");
     }
+#ifdef DSH_OHOS_NATIVE_PROBE
+    const auto probe_scratch = options.cache_dir;
+#endif
     Host().Start(std::move(options), dsh_node_start, dsh_node_stop);
+#ifdef DSH_OHOS_NATIVE_PROBE
+    static std::once_flag probe_once;
+    std::call_once(probe_once, [&] {
+      std::thread([probe_scratch] {
+        char result[384];
+        const auto bytes = DshNativeProbe(probe_scratch.c_str(), result, sizeof(result));
+        if (bytes < 0 || static_cast<size_t>(bytes) >= sizeof(result)) {
+          OH_LOG_Print(LOG_APP, LOG_ERROR, 0xD051, "DSHNativeProbe", "Synthetic isolation probe failed");
+        } else {
+          OH_LOG_Print(LOG_APP, LOG_INFO, 0xD051, "DSHNativeProbe", "%{public}s", result);
+        }
+      }).detach();
+    });
+#endif
     return Undefined(env);
   } catch (const std::exception& error) { return Throw(env, error); }
 }

@@ -1,0 +1,39 @@
+--- a/tooling/python/build-numpy-ohos.sh
++++ b/tooling/python/build-numpy-ohos.sh
+@@ -139,10 +139,10 @@
+ PKG_CONFIG_LIBDIR="$WORK/pkgconfig" PKG_CONFIG_PATH="$WORK/pkgconfig" PKG_CONFIG_ALLOW_CROSS=1 \
+ python3 "$MV" setup builddir --cross-file "$WORK/cross-numpy.txt" \
+   --prefix="$WORK/prefix" -Dbuildtype=release \
+-  -Dblas=none -Dlapack=none -Dallow-noblas=true
++  -Dblas=none -Dlapack=none -Dallow-noblas=true -Dpython.bytecompile=-1
+ python3 "$MV" compile -C builddir -j "$(nproc)"
+ rm -rf "$WORK/dest"
+-DESTDIR="$WORK/dest" python3 "$MV" install -C builddir || true
++DESTDIR="$WORK/dest" python3 "$MV" install -C builddir --no-rebuild
+ 
+ # ---------- 5) 打包 ----------
+ SP=$(find "$WORK/dest" -type d -name site-packages | head -1)
+@@ -151,17 +151,18 @@
+-rm -rf "$LIBS/numpy/tests" "$LIBS/numpy"/*/tests "$LIBS/numpy/f2py" 2>/dev/null || true
++rm -rf "$LIBS/numpy/tests" "$LIBS/numpy"/*/tests 2>/dev/null || true
+ find "$LIBS/numpy" -name '*.pyx' -delete 2>/dev/null || true
+ find "$LIBS/numpy" -name '*.pxd' -delete 2>/dev/null || true
+ find "$LIBS/numpy" -name '*.so' -exec "$STRIP" --strip-unneeded {} \; 2>/dev/null || true
+-# numpy.fft 是 C++(pocketfft), 需要 libc++ 运行时
+-cp -f "$TC/llvm/lib/aarch64-linux-ohos/libc++_shared.so" "$LIBS/"
+-"$STRIP" --strip-unneeded "$LIBS/libc++_shared.so" 2>/dev/null || true
++# The SDK C++ runtime is used by the build-time harness only.
++cp -f "$TC/llvm/lib/aarch64-linux-ohos/libc++_shared.so" "$ROOTFS/libs/"
++cp -a "$LIBS/numpy" "$ROOTFS/libs/"
+ 
+ echo "== 产物"
+ du -sm "$LIBS/numpy" | awk '{print "numpy:", $1, "MB"}'
+-ls -l "$LIBS/libc++_shared.so" | awk '{print "libc++_shared.so:", $5}'
+ echo "== 自检(在 qemu 里 import)"
++cd /
+ "$ROOTFS/run-python.sh" -c "
+ import numpy as np
+ a = np.arange(12).reshape(3, 4)
++assert int(a.sum()) == 66 and len(np.fft.fft(np.arange(8))) == 8
+ print('numpy', np.__version__, '| sum', int(a.sum()), '| fft', len(np.fft.fft(np.arange(8))))
+ "

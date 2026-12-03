@@ -36,13 +36,15 @@ python3 -I -B tooling/ohos/build-linux-assets.py \
   --diskimage /inputs/diskimage-linux-riscv-2018-09-23.tar.gz \
   --alpine /inputs/alpine-minirootfs-3.24.4-riscv64.tar.gz \
   --tools-root /inputs/approved-tools-root \
+  --fs-tools-root /inputs/checked-alpine-riscv64-root \
   --agent runtime/ohos/linux/guest-agent.py \
+  --toolbox /inputs/dsh-toolbox-linux-riscv64.tar.gz \
   --output /outputs/linux-images
 ```
 
-脚本固定核Bellard归档、Alpine归档和当前guest-agent的SHA，保留 `image/` 和 `BUILD.json` 供诊断；成功新增的 `assets/` 只有六件。两个512MiB未压缩ext4中间盘留在 `image/`，不进入运行时/HAP。发布资产先写本次私有暂存目录，经实际字节校验后rename；已存在的目标不覆盖，失败删除本次暂存。它是构建机发布步骤，不承诺掉电持久性。
+脚本检查固定 Bellard、Alpine 与工具箱归档的摘要，并从当前源码读取 `guest-agent.py`。恢复工具树使用 Alpine v3.24 riscv64 的签名软件包准备，例如向已验证的基础系统加入 `e2fsprogs` 和 `e2fsprogs-extra`。脚本只把 `e2fsck`、`resize2fs` 及其共享库带入恢复镜像。两个 512 MiB 未压缩中间磁盘保留在 `image/`，发布的 `assets/` 只有原定六件。
 
-工具树是调用方提供的已批准树，脚本没有把APK获取过程变成独立可复现的依赖流水线。镜像UUID等构建元数据也不保证逐字可复现；每次实际生成的六件SHA由清单及组合报告绑定。既有TinyEMU宿主许可文本仍随运行时发布；guest工具及数据的来源、许可和对应源码记录仍须按其固定输入保留。Bellard归档的 `patches/readme.txt` 给出的源码身份为 `riscv-pk ac2c910b18c3e36cfd85080472e78ad2fe484325` 和 `riscv-linux a3b1e7acc6a181e04e9a943942084395df4498dd`，不能用TinyEMU宿主许可代替这些组件的来源记录。
+工具树由构建方提供。构建固定镜像 UUID、目录哈希种子和归档时间，发布时仍按实际六个文件的摘要验收。TinyEMU 与客体软件分别保留各自的来源和许可。Bellard 归档的 `patches/readme.txt` 给出的源码为 `riscv-pk ac2c910b18c3e36cfd85080472e78ad2fe484325` 和 `riscv-linux a3b1e7acc6a181e04e9a943942084395df4498dd`。
 
 ## 真实收据与组合命令
 

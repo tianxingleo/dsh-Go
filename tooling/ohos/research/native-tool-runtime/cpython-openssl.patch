@@ -1,0 +1,10 @@
+--- a/tooling/python/build-cpython-ohos.sh
++++ b/tooling/python/build-cpython-ohos.sh
+@@ -111,5 +111,6 @@
+-# 不传 --with-openssl: sysroot 里没有 OpenSSL 头, configure 会自动跳过 _ssl(_hashlib 同理)
++# Use the verified target OpenSSL prefix. Avoid a RUNPATH into the build host.
+ ./configure --host=aarch64-linux-gnu --build=x86_64-linux-gnu \
+   --enable-shared --without-ensurepip --disable-ipv6 --disable-test-modules \
++  --with-openssl="$PY_DEPS_PREFIX" --with-openssl-rpath=no \
+   --with-build-python="$BUILD_PYTHON" --with-computed-gotos > "$WORK/configure.log" 2>&1
+ 

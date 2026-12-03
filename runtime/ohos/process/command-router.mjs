@@ -5,38 +5,48 @@ import { pythonCommandName } from './python-backend.mjs';
 const error = (code, message) => Object.assign(new Error(message), { code });
 const isNode = command => ['node', '/bin/node', '/usr/bin/node', '/dsh-go/ohos/bin/node', process.execPath].includes(command);
 const virtualCommands = new Set(['bash', 'sh', 'rg', 'git', 'node']);
-const accepts = (backend, policy) => Array.isArray(backend?.capabilities?.confinement)
-  && backend.capabilities.confinement.includes(policy.mode) && typeof backend.prepare === 'function';
+const accepts = (backend, policy, argv) => Array.isArray(backend?.capabilities?.confinement)
+  && backend.capabilities.confinement.includes(policy.mode) && typeof backend.prepare === 'function'
+  && (typeof backend.accepts !== 'function' || backend.accepts(policy, argv));
 
 // Only the application owner installs backends. Neither argv nor env can enable one.
 // A Linux factory receives this router's own roots: they are what its guest may mount.
 export class CommandRouter {
   closed = false;
   #disposePromise;
-  constructor(config, { linux, nativePython } = {}) {
-    this.nativePython = nativePython;
+  constructor(config, { linux, nativePython, iec } = {}) {
+    this.iec = iec;
     this.virtual = new VirtualSubprocessRuntime(config, { selectExternal: (argv, policy) => {
       if (virtualCommands.has(basename(argv[0]))) return;
       return this.select(argv, policy);
-    }, linux: () => this.linux });
+    }, linux: () => this.linux, nativePython: () => this.nativePython });
     this.pluginNode = new VirtualSubprocessRuntime({ ...config, temporaryRoot: this.virtual.temporaryRoot }, { concurrent: true });
+    this.nativePython = typeof nativePython === 'function'
+      ? nativePython(this.virtual.temporaryRoot) : nativePython;
     this.linux = typeof linux === 'function'
       ? linux({ workspaceRoots: this.virtual.workspaceRoots, temporaryRoot: this.virtual.temporaryRoot }) : linux;
     this.capabilities = Object.freeze({ ...this.virtual.capabilities,
       linuxCommands: Object.freeze([...this.linux?.commands ?? []]),
+      nativeCommands: Object.freeze([...(iec?.capabilities?.confinement?.length ? iec.commands : [])]),
       pluginProcesses: Object.freeze({ node: this.virtual.capabilities.nodeScripts !== 'none',
-        nativePython: !!nativePython, linux: !!this.linux }),
+        nativePython: !!this.nativePython, linux: !!this.linux }),
     });
   }
   get temporaryRoot() { return this.virtual.temporaryRoot; }
   get roots() { return this.virtual.roots; }
   get prepared() { return this.virtual.prepared; }
-  get live() { return new Set([this.virtual, this.pluginNode, this.nativePython, this.linux].flatMap(backend => [...(backend?.live ?? [])])); }
+  get live() { return new Set([this.virtual, this.pluginNode, this.nativePython, this.iec, this.linux].flatMap(backend => [...(backend?.live ?? [])])); }
   select(argv, policy) {
-    let backend = pythonCommandName(argv[0]) && this.nativePython ? this.nativePython : this.linux;
-    if (policy && backend && !accepts(backend, policy)) {
+    const python = pythonCommandName(argv[0]) && this.nativePython;
+    if (policy && python && accepts(python, policy, argv)) return python;
+    if (policy && this.iec?.supports(argv[0]) && accepts(this.iec, policy, argv)) return this.iec;
+    if (/^(?:\/(?:usr\/)?bin\/)?iec$/.test(argv[0])) {
+      throw error('ERR_OHOS_BACKEND_CONFINEMENT', 'IEC Shell 需要可用的原生隔离后端与会话授权');
+    }
+    let backend = python && !python.capabilities?.requiresPolicy ? python : this.linux;
+    if (policy && backend && !accepts(backend, policy, argv)) {
       backend = backend !== this.linux ? this.linux : undefined;
-      if (!accepts(backend, policy)) throw error('ERR_OHOS_BACKEND_CONFINEMENT',
+      if (!accepts(backend, policy, argv)) throw error('ERR_OHOS_BACKEND_CONFINEMENT',
         '此命令后端尚未支持本次工作区授权与受限模式；请连接电脑执行');
     }
     return backend;
@@ -59,6 +69,14 @@ export class CommandRouter {
   async resolveExecutable(command, env, signal) {
     if (isNode(command)) return this.virtual.resolveExecutable('node', env, signal);
     if (virtualCommands.has(basename(command))) return this.virtual.resolveExecutable(command, env, signal);
+    if (this.nativePython?.capabilities?.confinement?.length && /^python3?$/.test(basename(command)) && pythonCommandName(command)) {
+      signal?.throwIfAborted();
+      return command;
+    }
+    if (this.iec?.capabilities?.confinement?.length && this.iec.supports(command)) {
+      signal?.throwIfAborted();
+      return command;
+    }
     const backend = this.select([command]);
     if (!backend) return this.virtual.resolveExecutable(command, env, signal);
     signal?.throwIfAborted();
@@ -74,7 +92,7 @@ export class CommandRouter {
     this.closed = true;
     for (const job of this.virtual.live) job.terminate();
     return this.#disposePromise = (async () => {
-      const results = await Promise.allSettled([...new Set([this.pluginNode, this.nativePython, this.linux].filter(Boolean))].map(x => x.dispose()));
+      const results = await Promise.allSettled([...new Set([this.pluginNode, this.nativePython, this.iec, this.linux].filter(Boolean))].map(x => x.dispose()));
       const errors = results.filter(x => x.status === 'rejected').map(x => x.reason);
       if (errors.length) throw new AggregateError(errors, '命令后端资源未全部关闭');
       // The virtual owner may remove its private temporary root only after

@@ -12344,6 +12344,95 @@ class L10nEn extends L10n {
   String get linuxProxyManual => 'Manual';
 
   @override
+  String get linuxProxyHost => 'Host relay';
+
+  @override
+  String get linuxProxyHostHint =>
+      'Use the local host for PyPI, GitHub, and supported Alpine mirrors when Linux DNS is unavailable.';
+
+  @override
+  String get linuxManagementTitle => 'Disks and packages';
+
+  @override
+  String get linuxManagementFailed => 'The operation failed. Check Linux status, free space, or offline dependencies.';
+
+  @override
+  String get linuxCapacityTitle => 'Virtual machine resources';
+
+  @override
+  String get linuxCapacityHint =>
+      'Applies on the next Linux start. Disks can only grow. Keep enough space to copy the original disk.';
+
+  @override
+  String get linuxMemoryCapacity => 'Virtual machine memory';
+
+  @override
+  String get linuxDiskCapacity => 'Disk capacity';
+
+  @override
+  String get linuxDiskCurrent => 'Keep current size';
+
+  @override
+  String get linuxBackupTitle => 'Disk backup and recovery';
+
+  @override
+  String get linuxBackupHint =>
+      'Turn Linux off and reopen the app before backing up or restoring. Backups live in a separate host directory.';
+
+  @override
+  String get linuxCreateBackup => 'Back up current disk';
+
+  @override
+  String get linuxDiskCheck => 'Check and recover disk';
+
+  @override
+  String get linuxRecoverConfirm =>
+      'Run filesystem checks on a copy. It becomes active only after it starts successfully. Keep the original disk.';
+
+  @override
+  String get linuxRestoreBackup => 'Restore a backup';
+
+  @override
+  String get linuxExportBackup => 'Export disk backup';
+
+  @override
+  String get linuxExportBackupHint =>
+      'Write the disk and checksum manifest to dsh-linux-backups in the app workspace. The disk may contain private files.';
+
+  @override
+  String get linuxRestoreConfirm =>
+      'Start Linux from this backup after verifying its integrity. Keep the current disk.';
+
+  @override
+  String get linuxPackagesTitle => 'Offline packages';
+
+  @override
+  String get linuxImportPackage => 'Import package';
+
+  @override
+  String get linuxImportPackageHint =>
+      'Place a trusted wheel, APK, or dsh-toolbox-node.zip in dsh-linux-import under the app workspace, then enter its file name.';
+
+  @override
+  String get linuxPackageDigest => 'Package SHA-256';
+
+  @override
+  String get linuxPackageInvalid => 'The package name or checksum has an invalid format.';
+
+  @override
+  String get linuxPackageRemove => 'Remove from offline cache';
+
+  @override
+  String get linuxApplyPackages => 'Apply offline packages';
+
+  @override
+  String get linuxPackagesReady => 'Offline packages applied.';
+
+  @override
+  String get linuxPackagesHint =>
+      'The cache lives outside the Linux disk and applies on startup. Add the dependency files too.';
+
+  @override
   String get linuxProxyHttp => 'HTTP proxy';
 
   @override

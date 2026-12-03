@@ -221,8 +221,20 @@ class AssetTests(unittest.TestCase):
             self.assertIsNone(self.check.verify_runtime_archive(archive, {'libdsh_linux.so'}))
 
 
+    def test_without_linux_marker_rejects_vm_components(self):
+        marker = ('files/runtime/ohos/linux/disabled.json', b'{"disabled":1}\n')
+        with zipfile.ZipFile(io.BytesIO(runtime_zip(extra=[marker]))) as archive:
+            self.assertTrue(self.check.without_linux_marker(archive))
+            self.assertIsNone(self.check.verify_runtime_archive(archive, set()))
+            with self.assertRaisesRegex(ValueError, 'cannot contain TinyEMU'):
+                self.check.verify_runtime_archive(archive, {'libdsh_linux.so'})
+        with zipfile.ZipFile(io.BytesIO(runtime_zip(self.assets, extra=[marker]))) as archive:
+            with self.assertRaisesRegex(ValueError, 'cannot contain TinyEMU'):
+                self.check.verify_runtime_archive(archive, set())
+
+
 class HapStagingTests(unittest.TestCase):
-    def stage(self, *, assets=True, native=True):
+    def stage(self, *, assets=True, native=True, marker=False, without_linux=False):
         with tempfile.TemporaryDirectory(prefix='linux-hap-assets-') as temporary:
             root = Path(temporary)
             app = root / 'app'
@@ -235,11 +247,10 @@ class HapStagingTests(unittest.TestCase):
             (app / 'ohos/build-profile.json5').write_text('{"app":{"signingConfigs":[]}}')
             for name in ['build-hap.sh', 'hap-distribution.py']:
                 shutil.copy2(ROOT / 'tooling/ohos' / name, helpers / name)
-            checker = ROOT / 'runtime/ohos/package/linux-assets.py'
-            if checker.exists():
-                destination = root / 'runtime/ohos/package'
-                destination.mkdir(parents=True)
-                shutil.copy2(checker, destination / checker.name)
+            destination = root / 'runtime/ohos/package'
+            destination.mkdir(parents=True)
+            for name in ('linux-assets.py', 'native-python-bundle.py'):
+                shutil.copy2(ROOT / 'runtime/ohos/package' / name, destination / name)
             observed = root / 'sdk-handoff'
             (helpers / 'patch_framework.py').write_text('from pathlib import Path\nPath(' + repr(str(observed)) + ').write_text("reached")\nraise SystemExit(73)\n')
             libs = root / 'libs'
@@ -254,10 +265,12 @@ class HapStagingTests(unittest.TestCase):
             fixture(source_assets)
             transport = root / 'transport.zip'
             with zipfile.ZipFile(transport, 'w', compression=zipfile.ZIP_STORED) as archive:
-                archive.writestr('dsh-runtime/runtime.zip', runtime_zip(source_assets if assets else None))
+                entries = [('files/runtime/ohos/linux/disabled.json', b'{"disabled":1}\n')] if marker else []
+                archive.writestr('dsh-runtime/runtime.zip', runtime_zip(source_assets if assets else None, extra=entries))
             env = {**os.environ, 'FLUTTER_OHOS': str(flutter), 'DSH_OHOS_NATIVE_LIBS': str(libs),
                    'DSH_NODE_HEADERS': str(root), 'DSH_OHOS_RUNTIME': str(transport)}
-            result = subprocess.run(['bash', str(helpers / 'build-hap.sh'), '--debug'], env=env,
+            flags = ['--without-linux'] if without_linux else []
+            result = subprocess.run(['bash', str(helpers / 'build-hap.sh'), '--debug', *flags], env=env,
                                     capture_output=True, text=True, timeout=30)
             self.assertFalse((app / 'ohos/entry/src/main/resources/rawfile/dsh-runtime').exists())
             self.assertFalse((app / 'ohos/entry/libs/arm64-v8a/libdsh_linux.so').exists())
@@ -275,6 +288,16 @@ class HapStagingTests(unittest.TestCase):
         result, reached = self.stage(assets=True, native=True)
         self.assertTrue(reached, result.stderr)
         self.assertEqual(result.returncode, 73)
+
+    def test_without_linux_excludes_library_even_when_available(self):
+        result, reached = self.stage(assets=False, marker=True, without_linux=True)
+        self.assertTrue(reached, result.stderr)
+        self.assertEqual(result.returncode, 73)
+
+    def test_without_linux_requires_matching_archive(self):
+        result, reached = self.stage(assets=False, marker=False, without_linux=True)
+        self.assertFalse(reached, result.stderr)
+        self.assertIn('disagree on --without-linux', result.stderr)
 
     def test_library_only_keeps_component_staging_compatible(self):
         result, reached = self.stage(assets=False, native=True)

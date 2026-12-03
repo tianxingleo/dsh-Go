@@ -155,11 +155,24 @@ def publish_assets(image, destination):
             shutil.rmtree(staging)
 
 
+def without_linux_marker(bundle):
+    entries = [entry for entry in bundle.infolist()
+               if entry.filename == 'files/runtime/ohos/linux/disabled.json']
+    if not entries:
+        return False
+    expected = b'{"disabled":1}\n'
+    if len(entries) != 1 or entries[0].file_size != len(expected) or bundle.read(entries[0]) != expected:
+        raise ValueError('Invalid Linux-disabled runtime marker')
+    return True
+
+
 def verify_runtime_archive(bundle, native_libraries):
     """Check the actual inner ZIP; library-only component builds remain valid."""
     root = 'files/' + DIRECTORY
     entries = [entry for entry in bundle.infolist()
                if entry.filename == root or entry.filename.startswith(root + '/')]
+    if without_linux_marker(bundle) and (entries or 'libdsh_linux.so' in native_libraries):
+        raise ValueError('A Linux-disabled runtime cannot contain TinyEMU or guest assets')
     if not entries:
         return None
     expected = {root + '/' + name for name in NAMES}
@@ -193,10 +206,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--runtime-zip', type=Path, required=True)
     parser.add_argument('--native-directory', type=Path, required=True)
+    parser.add_argument('--without-linux', action='store_true')
     args = parser.parse_args()
     libraries = {'libdsh_linux.so'} if (args.native_directory / 'libdsh_linux.so').is_file() else set()
     try:
         with zipfile.ZipFile(args.runtime_zip) as bundle:
+            if without_linux_marker(bundle) != args.without_linux:
+                raise ValueError('Runtime and HAP build disagree on --without-linux')
             result = verify_runtime_archive(bundle, libraries)
     except (ValueError, OSError, zipfile.BadZipFile) as error:
         parser.exit(1, f'Linux assets validation failed: {error}\n')

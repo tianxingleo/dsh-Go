@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 
+const ohosLinuxPackaged = !bool.fromEnvironment('DSH_OHOS_WITHOUT_LINUX');
+
 enum OhosLinuxState {
   disabled,
   installing,
@@ -31,7 +33,7 @@ int _integer(Object? value) =>
     ? value
     : _invalid();
 
-enum OhosLinuxProxyMode { inherit, direct, manual }
+enum OhosLinuxProxyMode { inherit, direct, manual, local }
 
 /// Current-session settings for explicit LinuxControl jobs. The App must
 /// reapply them after an engine restart; this client does not persist secrets.
@@ -43,6 +45,11 @@ class OhosLinuxProxyConfiguration {
       noProxy = null;
   const OhosLinuxProxyConfiguration.direct()
     : mode = OhosLinuxProxyMode.direct,
+      httpProxy = null,
+      httpsProxy = null,
+      noProxy = null;
+  const OhosLinuxProxyConfiguration.local()
+    : mode = OhosLinuxProxyMode.local,
       httpProxy = null,
       httpsProxy = null,
       noProxy = null;
@@ -90,7 +97,8 @@ class OhosLinuxProxyStatus {
     final http = _bool(value['httpConfigured']);
     final https = _bool(value['httpsConfigured']);
     if (source == OhosLinuxProxyMode.direct && (http || https) ||
-        source == OhosLinuxProxyMode.manual && !http && !https) {
+        source == OhosLinuxProxyMode.manual && !http && !https ||
+        source == OhosLinuxProxyMode.local && (!http || !https)) {
       _invalid();
     }
     return OhosLinuxProxyStatus._(
@@ -375,6 +383,56 @@ class OhosLinuxRetirement {
           : nativeJoined == true && nativeRetirementError == false);
 }
 
+class OhosLinuxDiskBackup {
+  const OhosLinuxDiskBackup(this.id, this.created, this.bytes);
+  factory OhosLinuxDiskBackup.fromMap(Object? raw) {
+    final value = _map(raw);
+    final id = _string(value['id']);
+    final timestamp = _integer(value['created']);
+    final bytes = _integer(value['bytes']);
+    if (!RegExp(r'^[a-f0-9-]{36}$').hasMatch(id) ||
+        bytes == 0 ||
+        bytes > 4294967296) {
+      _invalid();
+    }
+    return OhosLinuxDiskBackup(
+      id,
+      DateTime.fromMillisecondsSinceEpoch(timestamp),
+      bytes,
+    );
+  }
+  final String id;
+  final DateTime created;
+  final int bytes;
+}
+
+class OhosLinuxOfflinePackage {
+  const OhosLinuxOfflinePackage(this.name, this.sha256);
+  factory OhosLinuxOfflinePackage.fromMap(Object? raw) {
+    final value = _map(raw);
+    final name = _string(value['name']), sha = _string(value['sha256']);
+    if (!RegExp(
+          r'^(?:[A-Za-z0-9][A-Za-z0-9._+-]{0,150}\.(whl|apk)|dsh-toolbox-node\.zip)$',
+        ).hasMatch(name) ||
+        !RegExp(r'^[a-f0-9]{64}$').hasMatch(sha)) {
+      _invalid();
+    }
+    return OhosLinuxOfflinePackage(name, sha);
+  }
+  final String name;
+  final String sha256;
+}
+
+List<T> _linuxManagementList<T>(
+  Object? raw,
+  int limit,
+  T Function(Object?) parse,
+) {
+  if (raw == null) return const [];
+  if (raw is! List || raw.length > limit) _invalid();
+  return List<T>.unmodifiable(raw.map(parse));
+}
+
 /// A read-only observation of the one Node service. It does not grant a host
 /// workspace or enable the generic shell/child_process routing.
 class OhosLinuxSnapshot {
@@ -399,6 +457,9 @@ class OhosLinuxSnapshot {
     this.job,
     this.retirement,
     this.proxy,
+    this.diskBackups,
+    this.packages,
+    this.packageState,
   );
 
   factory OhosLinuxSnapshot.fromWire(String wire) {
@@ -459,6 +520,17 @@ class OhosLinuxSnapshot {
       value.containsKey('proxy')
           ? OhosLinuxProxyStatus.fromMap(value['proxy'])
           : null,
+      _linuxManagementList(
+        value['diskBackups'],
+        20,
+        OhosLinuxDiskBackup.fromMap,
+      ),
+      _linuxManagementList(
+        value['packages'],
+        96,
+        OhosLinuxOfflinePackage.fromMap,
+      ),
+      _optionalString(value['packageState']),
     );
   }
 
@@ -487,15 +559,16 @@ class OhosLinuxSnapshot {
   final OhosLinuxJob? job;
   final OhosLinuxRetirement? retirement;
   final OhosLinuxProxyStatus? proxy;
+  final List<OhosLinuxDiskBackup> diskBackups;
+  final List<OhosLinuxOfflinePackage> packages;
+  final String? packageState;
   bool get workspaceLease => false;
 }
 
 /// OHOS-only data/MethodChannel client. A 202 acceptance is a snapshot, not a
 /// completed installation or command. The caller may poll [getStatus].
 class OhosLinuxRuntime {
-  const OhosLinuxRuntime({
-    this._channel = const MethodChannel('dsh/runtime'),
-  });
+  const OhosLinuxRuntime({this._channel = const MethodChannel('dsh/runtime')});
   final MethodChannel _channel;
 
   Future<OhosLinuxSnapshot> _call(
@@ -518,6 +591,11 @@ class OhosLinuxRuntime {
   /// switch-on installs afresh. Unlike [setEnabled] the snapshot comes back
   /// after the deletion has finished.
   Future<OhosLinuxSnapshot> discardRetained() => _call('discardLinuxRetained');
+
+  Future<OhosLinuxSnapshot> manage(
+    String action, [
+    Map<String, Object?> arguments = const {},
+  ]) => _call('manageLinux', {'action': action, ...arguments});
 
   /// Keep [scope] when retrying an uncertain transport result. Its fixed request
   /// identity prevents a retry from executing the command a second time.

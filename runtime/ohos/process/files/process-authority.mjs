@@ -29,11 +29,19 @@ export function installProcessGrantAuthority() {
       if (typeof loaded.binding[name] !== 'function') throw fail('ERR_WORKSPACE_HOST_ABI');
       return [name, loaded.binding[name].bind(loaded.binding)];
     })));
+    const readMethods = ['consume', 'statExact', 'readdir', 'read', 'close'];
+    const snapshotReader = readMethods.every(name => typeof loaded.binding[name] === 'function')
+      ? Object.freeze(Object.fromEntries(readMethods.map(name => [name, loaded.binding[name].bind(loaded.binding)])))
+      : undefined;
     const authority = createGrantAuthority({ hostLibrary, binding });
     installed = Object.freeze({ snapshot: authority.snapshot,
       issue(...args) {
         if (retirementFailed) throw fail('ERR_WORKSPACE_DRAIN');
         return authority.issue(...args);
+      },
+      borrowSnapshotReader() {
+        if (!snapshotReader) throw fail('ERR_WORKSPACE_HOST_ABI');
+        return snapshotReader;
       },
       get unavailableReason() { return retirementFailed ? 'ERR_WORKSPACE_DRAIN' : null; },
     });

@@ -39,6 +39,12 @@ add_library(dsh_host SHARED host_core.cpp napi_host.cpp workspace_grants.cpp)
 target_compile_features(dsh_host PRIVATE cxx_std_17)
 target_compile_options(dsh_host PRIVATE -fvisibility=hidden -fexceptions -frtti)
 target_link_libraries(dsh_host PRIVATE libace_napi.z.so libhilog_ndk.z.so Threads::Threads dsh_node)
+if("$ENV{DSH_OHOS_NATIVE_PROBE}" STREQUAL "1")
+  add_subdirectory("${DSH_REPOSITORY}/tooling/ohos/research/native-tool-runtime"
+                   "${CMAKE_CURRENT_BINARY_DIR}/native-tool-runtime")
+  target_compile_definitions(dsh_host PRIVATE DSH_OHOS_NATIVE_PROBE)
+  target_link_libraries(dsh_host PRIVATE dsh_native_probe)
+endif()
 # The HAP loads from its own library directory; a build-tree RUNPATH would leak the host's paths.
 set_target_properties(dsh_host PROPERTIES SKIP_BUILD_RPATH ON)
 target_link_options(dsh_host PRIVATE -Wl,-z,defs -Wl,-z,nodelete)

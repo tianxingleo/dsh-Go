@@ -21,7 +21,7 @@ import { TransientTaskOwner } from './TransientTaskOwner';
 import { RuntimeLifecycle, HostLifecycleAck } from './RuntimeLifecycle';
 import { OhosLifecycleTransport } from './OhosLifecycleTransport';
 import { LinuxControl, LinuxRunRequest } from './LinuxControl';
-import type { LinuxProxyConfiguration } from './LinuxControl';
+import type { LinuxManagementRequest, LinuxProxyConfiguration } from './LinuxControl';
 import { agentReminderAccess, backgroundComputePermission, backgroundComputeStatus } from './BackgroundCompute';
 
 type RuntimeSink = (event: Map<string, Object | null>) => void;
@@ -868,6 +868,12 @@ export class RuntimeController {
     if (this.requestedStop || this.resetRequested) throw new RuntimeChannelError('ohos_linux_stopping', '引擎正在停止，未删除 Linux 数据。');
     const state = this.linuxHost();
     return this.linux.discardRetained(state.baseUrl as string, state.token as string);
+  }
+
+  manageLinux(request: LinuxManagementRequest): Promise<string> {
+    if (this.requestedStop || this.resetRequested) throw new RuntimeChannelError('ohos_linux_stopping', '引擎正在停止，未执行 Linux 存储操作。');
+    const state = this.linuxHost();
+    return this.linux.manage(state.baseUrl as string, state.token as string, request);
   }
 
   runLinuxPrivateGuest(request: LinuxRunRequest): Promise<string> {

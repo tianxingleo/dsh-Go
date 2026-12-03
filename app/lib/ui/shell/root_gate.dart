@@ -9,6 +9,7 @@ import '../../l10n/l10n.dart';
 import '../../launch/launch_state.dart';
 import '../../launch/startup_trace.dart';
 import '../../runtime/local_footprint.dart';
+import '../../runtime/ohos_linux_runtime.dart' show ohosLinuxPackaged;
 import '../../diagnostics/diagnostics_publish.dart';
 import '../../diagnostics/automatic_diagnostics.dart';
 import '../../runtime/runtime_bridge.dart';
@@ -357,7 +358,9 @@ class _RootGateState extends ConsumerState<RootGate> {
       if (next == RuntimePhase.running) {
         _publishDiagnostics();
         // The engine forgets the Linux switch and proxy on every start.
-        if (ref.read(operatingSystemProvider) == 'ohos') unawaited(ref.read(ohosLinuxProvider.notifier).restore());
+        if (ohosLinuxPackaged && ref.read(operatingSystemProvider) == 'ohos') {
+          unawaited(ref.read(ohosLinuxProvider.notifier).restore());
+        }
       } else {
         _publishedDiagnostics = false;
       }

@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+managed=/workspace/.local/share/dsh-packages/current
+export PYTHONPATH="$managed/python:/opt/dsh-toolbox/site${PYTHONPATH:+:$PYTHONPATH}"
+if [ -d /opt/dsh-toolbox/lib ]; then
+    export LD_LIBRARY_PATH="/opt/dsh-toolbox/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    export OPENBLAS_NUM_THREADS=${OPENBLAS_NUM_THREADS:-1}
+fi
+export PATH="$managed/python/bin:$PATH"
+exec /usr/bin/python3 "$@"

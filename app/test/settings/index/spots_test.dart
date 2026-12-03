@@ -4,6 +4,7 @@
 
 import 'package:dsh_app/l10n/l10n.dart';
 import 'package:dsh_app/links/page_links.dart';
+import 'package:dsh_app/runtime/ohos_linux_runtime.dart' show ohosLinuxPackaged;
 import 'package:dsh_app/ui/features/feature_catalog.dart';
 import 'package:dsh_app/ui/phone/android_shell_page.dart';
 import 'package:dsh_app/ui/settings/index/settings_pages.dart';
@@ -33,9 +34,12 @@ void main() {
   });
 
   test('every page is registered once and walks back to the hub', () {
-    expect(SettingsIndex.pages.keys.toSet(), SettingsPageId.values.toSet());
+    final packagedPages = SettingsPageId.values.toSet();
+    if (!ohosLinuxPackaged) packagedPages.remove(SettingsPageId.linuxEnvironment);
+    expect(SettingsIndex.pages.keys.toSet(), packagedPages);
+    expect(pageLinkId(Uri.parse('dshgo://open/linux')), ohosLinuxPackaged ? 'linux' : null);
     expect(SettingsIndex.page(SettingsPageId.hub).parent, isNull);
-    for (final id in SettingsPageId.values) {
+    for (final id in packagedPages) {
       final chain = SettingsIndex.chain(id);
       expect(chain.first, SettingsPageId.hub, reason: '$id');
       expect(chain.last, id);

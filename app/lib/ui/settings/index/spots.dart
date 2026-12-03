@@ -8,6 +8,7 @@
 // row can import it.
 
 import '../../../l10n/l10n.dart';
+import '../../../runtime/ohos_linux_runtime.dart' show ohosLinuxPackaged;
 
 /// A piece of UI text, resolved in a given language.
 typedef Label = String Function(L10n l10n);
@@ -438,15 +439,16 @@ final _pages = <SettingsPageMeta>[
     links: const ['system-actions'],
     ohosOnly: true,
   ),
-  SettingsPageMeta(
-    SettingsPageId.linuxEnvironment,
-    title: (l) => l.linuxTitle,
-    group: _abilities,
-    keywords: (l) => l.searchKwLinux,
-    freq: Freq.low,
-    links: const ['linux'],
-    ohosOnly: true,
-  ),
+  if (ohosLinuxPackaged)
+    SettingsPageMeta(
+      SettingsPageId.linuxEnvironment,
+      title: (l) => l.linuxTitle,
+      group: _abilities,
+      keywords: (l) => l.searchKwLinux,
+      freq: Freq.low,
+      links: const ['linux'],
+      ohosOnly: true,
+    ),
   SettingsPageMeta(
     SettingsPageId.phoneAppRules,
     title: (l) => l.phoneAppRulesTitle,

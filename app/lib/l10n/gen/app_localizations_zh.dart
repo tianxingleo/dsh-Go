@@ -11661,6 +11661,87 @@ class L10nZh extends L10n {
   String get linuxProxyManual => '手动';
 
   @override
+  String get linuxProxyHost => '宿主转发';
+
+  @override
+  String get linuxProxyHostHint => '通过本机宿主访问 PyPI、GitHub 和支持的 Alpine 下载源，适用于 Linux 域名解析异常时。';
+
+  @override
+  String get linuxManagementTitle => '磁盘与软件包';
+
+  @override
+  String get linuxManagementFailed => '操作失败。请检查 Linux 状态、剩余空间或软件包依赖。';
+
+  @override
+  String get linuxCapacityTitle => '虚拟机资源';
+
+  @override
+  String get linuxCapacityHint => '下次启动 Linux 时生效。磁盘只能扩容，扩容和恢复需要为旧盘副本预留空间。';
+
+  @override
+  String get linuxMemoryCapacity => '虚拟机内存';
+
+  @override
+  String get linuxDiskCapacity => '磁盘容量';
+
+  @override
+  String get linuxDiskCurrent => '沿用当前容量';
+
+  @override
+  String get linuxBackupTitle => '磁盘备份与恢复';
+
+  @override
+  String get linuxBackupHint => '关闭 Linux，再重新打开 App 后可以备份或恢复。备份保存在独立的鸿蒙宿主目录。';
+
+  @override
+  String get linuxCreateBackup => '备份当前磁盘';
+
+  @override
+  String get linuxDiskCheck => '检查并恢复磁盘';
+
+  @override
+  String get linuxRecoverConfirm => '在原磁盘的副本上运行文件系统检查。只有副本成功启动才会切换，原盘将保留。';
+
+  @override
+  String get linuxRestoreBackup => '从备份恢复';
+
+  @override
+  String get linuxExportBackup => '导出磁盘备份';
+
+  @override
+  String get linuxExportBackupHint => '将磁盘和校验清单写入 App 工作区的 dsh-linux-backups。磁盘可能包含私有文件。';
+
+  @override
+  String get linuxRestoreConfirm => '使用这份备份启动 Linux。当前磁盘会保留，备份副本会先进行完整性检查。';
+
+  @override
+  String get linuxPackagesTitle => '离线软件包';
+
+  @override
+  String get linuxImportPackage => '导入软件包';
+
+  @override
+  String get linuxImportPackageHint => '把可信的 wheel、APK 或 dsh-toolbox-node.zip 放到 App 工作区的 dsh-linux-import 文件夹，再输入文件名。';
+
+  @override
+  String get linuxPackageDigest => '软件包 SHA-256';
+
+  @override
+  String get linuxPackageInvalid => '软件包文件名或校验值不符合格式。';
+
+  @override
+  String get linuxPackageRemove => '移出离线软件包缓存';
+
+  @override
+  String get linuxApplyPackages => '应用离线软件包';
+
+  @override
+  String get linuxPackagesReady => '离线软件包已应用。';
+
+  @override
+  String get linuxPackagesHint => '缓存独立于 Linux 磁盘。下次开启时会自动应用，依赖文件也需要放入缓存。';
+
+  @override
   String get linuxProxyHttp => 'HTTP 代理';
 
   @override

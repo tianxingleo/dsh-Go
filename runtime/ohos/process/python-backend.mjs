@@ -1,8 +1,50 @@
 import { EventEmitter } from 'node:events';
+import { constants } from 'node:os';
 import { PassThrough, Writable } from 'node:stream';
 
 const failure = (code, message) => Object.assign(new Error(message), { code });
 export const pythonCommandName = command => /^(?:\/(?:usr\/)?bin\/)?(python3?|pip)$/.exec(command)?.[1];
+
+/** Routes Python CLI to the same isolated provider as the native shell. */
+export function createIsolatedPythonBackend(iec) {
+  const command = ([name, ...args]) => pythonCommandName(name) === 'pip'
+    ? ['python3', '-m', 'pip', ...args]
+    : ['python3', ...args];
+  return {
+    commands: Object.freeze(['python', 'python3']),
+    capabilities: iec.capabilities,
+    live: iec.live,
+    accepts: (policy, argv) => iec.accepts(policy, command(argv)),
+    prepare: (argv, policy, signal) => iec.prepare(command(argv), policy, signal),
+    spawn: spec => iec.spawn(spec),
+    async forward({ argv, policy, signal, ...spec }) {
+      const output = { stdout: [], stderr: [] };
+      let size = 0, overflow = false, exitCode;
+      try {
+        if (!/^python3?$/.test(argv[0])) throw failure('ERR_OHOS_PYTHON_COMMAND', '转交的命令不属于已注册的 Python 工具');
+        const prepared = iec.prepare(command(argv), policy, signal);
+        const job = iec.spawn({ ...spec, argv: prepared, signal, graceMs: 1000,
+          stdio: { stdin: { data: spec.stdin }, stdout: 'pipe', stderr: 'pipe' } });
+        for (const name of Object.keys(output)) job[name].on('data', bytes => {
+          size += bytes.length;
+          if (size <= 64 * 1024 * 1024) output[name].push(bytes);
+          else if (!overflow) { overflow = true; job.terminate(); }
+        });
+        const result = await job.done;
+        exitCode = result.exitCode ?? 128 + (constants.signals[result.signal] ?? constants.signals.SIGKILL);
+      } catch (error) {
+        output.stderr.push(Buffer.from(`${error.code ?? 'ERR_OHOS_PYTHON_COMMAND'}: ${error.message}\n`));
+        exitCode = 126;
+      }
+      if (overflow) {
+        output.stderr.push(Buffer.from('ERR_OHOS_PYTHON_OUTPUT_LIMIT: Python 命令输出超过 64 MiB\n'));
+        exitCode = 1;
+      }
+      return { stdout: Buffer.concat(output.stdout), stderr: Buffer.concat(output.stderr), exitCode };
+    },
+    dispose: () => iec.dispose(),
+  };
+}
 
 /** Host-injected backend. No process-wide builtin patch and no platform spoof. */
 export function createPythonBackend({ native } = {}) {

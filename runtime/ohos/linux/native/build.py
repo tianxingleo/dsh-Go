@@ -18,7 +18,7 @@ if not a.host_test:
  sys.path.insert(0,str(HERE.parents[1]/'host'));import napi_isolation
  napi_isolation.verify(a.node_headers,a.rename_header,a.libnode,a.sdk_native/'llvm/bin/llvm-readelf')
  extra=['--target=aarch64-linux-ohos',f'--sysroot={a.sdk_native.resolve()/"sysroot"}']
- link=['-L',a.libnode.resolve().parent,'-lnode','-Wl,-z,defs']
+ link=['-L',a.libnode.resolve().parent,'-lnode','-lnet_connection','-Wl,-z,defs']
 with tarfile.open(a.source_archive) as t:t.extractall(out,filter='data')
 src=out/'tinyemu-2019-12-21'
 skipped=[]

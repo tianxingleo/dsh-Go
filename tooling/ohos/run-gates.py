@@ -1123,6 +1123,18 @@ def main():
     g.run('python-build-inputs', lambda: g.py(rt + 'python-build-inputs.test.py'), needs=('tools',), tests=[rt + 'python-build-inputs.test.py'], scope='Python ELF preflight and fixed system certificate compile option; controlled compiler boundary, no SDK build')
     g.run('python-package', lambda: g.py(rt + 'python-package.test.py'), needs=('tools',), tests=[rt + 'python-package.test.py'], scope='Actual stdlib compilation and composer asset integrity; no SDK/device claim')
     g.run('linux-assets-package', lambda: g.py(rt + 'linux-assets-package.test.py'), needs=('tools',), tests=[rt + 'linux-assets-package.test.py'], scope='Actual six-file composition, ZIP integrity and pre-SDK native pairing with small data fixtures; no guest/HAP/device claim')
+    g.run('native-pure-packages', lambda: g.py(rt + 'native-pure-packages.test.py'), needs=('tools',),
+          tests=[rt + 'native-pure-packages.test.py'], scope='Versioned pure wheel/npm install, interrupted extraction, rollback and archive admission')
+    g.run('native-tool-broker', lambda: g.node('--test', s / (rt + 'native-tool-broker.test.mjs')), needs=('tools',),
+          tests=[rt + 'native-tool-broker.test.mjs'], scope='HTTPS origin and DNS admission, TLS options, bounded responses and job revocation')
+    g.run('native-tool-approval', lambda: g.node('--test', s / (rt + 'native-tool-approval.test.mjs')), needs=('tools',),
+          tests=[rt + 'native-tool-approval.test.mjs'], scope='Existing approval result, exact workspace grant identity, origin denial and per-call revocation')
+    g.run('native-workspace-snapshot', lambda: g.node('--test', s / (rt + 'native-workspace-snapshot.test.mjs')), needs=('tools',),
+          tests=[rt + 'native-workspace-snapshot.test.mjs'], scope='Binary workspace import, path and mode validation, cancellation, and interrupted import cleanup')
+    g.run('native-python-bridge', lambda: g.node('--test', s / (rt + 'native-python-bridge.test.mjs')), needs=('tools',),
+          tests=[rt + 'native-python-bridge.test.mjs'], scope='Isolated Python host arguments, startup cancellation, control frames and process-handle retirement')
+    g.run('native-python-bundle', lambda: g.py(rt + 'native-python-bundle.test.py'), needs=('tools',),
+          tests=[rt + 'native-python-bundle.test.py'], scope='Native Python file integrity and rawfile/native HAP pairing')
     # Small build-stage regressions only. Register next to linux-assets-package.
     g.run('linux-tools-ownership', lambda: g.py(
         'tooling/ohos/tests/linux-tools-ownership.test.py', '--source', s,
@@ -1182,7 +1194,7 @@ def main():
         g.node_tests('linux-routed-disposal-' + mode, [rt + 'linux-routed-disposal.test.mjs'],
                      mode=mode, needs=('prepared-inputs', 'android-targets'))
         g.node_tests('command-router-' + mode,
-                     [rt + 'node-streaming-stdin.test.mjs', rt + 'plugin-process.test.mjs', rt + 'mcp-command-router.test.mjs', rt + 'python-command-router.test.mjs', rt + 'command-router-ownership.test.mjs', rt + 'linux-command-routing.test.mjs'],
+                     [rt + 'node-streaming-stdin.test.mjs', rt + 'plugin-process.test.mjs', rt + 'mcp-command-router.test.mjs', rt + 'python-command-router.test.mjs', rt + 'iec-backend.test.mjs', rt + 'command-router-ownership.test.mjs', rt + 'linux-command-routing.test.mjs'],
                      mode=mode, imports=(["runtime/ohos/sim/marker.mjs"] if mode == 'plain' else []) + ['runtime/ohos/process/node-worker-preload.mjs'],
                      needs=('prepared-inputs', 'android-targets', 'build-bash', 'build-regex'),
                      extra=lambda: {'DSH_PREFIX': str(prefix())})

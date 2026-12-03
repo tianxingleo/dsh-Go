@@ -25,12 +25,20 @@ FLUTTER="${FLUTTER_OHOS:-flutter}"
 MODE=--release
 DISTRIBUTION=store
 SIGN=0
+LINUX_FLAGS=()
+PROBE_NATIVE=0
+NATIVE_PYTHON_ARGS=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --debug|--release) MODE="$1"; shift ;;
+    --without-linux) LINUX_FLAGS=(--without-linux); shift ;;
+    --probe-native-runtime) PROBE_NATIVE=1; shift ;;
+    --native-python-bundle)
+      bundle="${2:?--native-python-bundle requires a staging directory}"
+      NATIVE_PYTHON_ARGS=(--bundle "$(cd "$bundle" && pwd)"); shift 2 ;;
     --distribution)
       DISTRIBUTION="${2:?--distribution requires debug, device or store}"; SIGN=1; shift 2 ;;
-    *) printf 'Usage: build-hap.sh [--debug|--release] [--distribution debug|device|store]\n' >&2; exit 2 ;;
+    *) printf 'Usage: build-hap.sh [--debug|--release] [--without-linux] [--probe-native-runtime] [--native-python-bundle DIR] [--distribution debug|device|store]\n' >&2; exit 2 ;;
   esac
 done
 case "$DISTRIBUTION" in
@@ -40,6 +48,10 @@ esac
 if [[ "$DISTRIBUTION" == device && "$MODE" != --release ]]; then
   printf 'Device distribution requires --release\n' >&2; exit 2
 fi
+if [[ "$PROBE_NATIVE" == 1 && ( "$MODE" != --debug || ( "$SIGN" == 1 && "$DISTRIBUTION" != debug ) ) ]]; then
+  printf 'The isolation probe requires a debug build and debug signing\n' >&2; exit 2
+fi
+export DSH_OHOS_NATIVE_PROBE="$PROBE_NATIVE"
 DISTRIBUTION_HELPER="$APP/../tooling/ohos/hap-distribution.py"
 SIGN_KEYS=(DSH_OHOS_SIGN_KEYSTORE DSH_OHOS_SIGN_CERTIFICATE DSH_OHOS_SIGN_PROFILE DSH_OHOS_SIGN_KEY_ALIAS
            DSH_OHOS_SIGN_KEY_PASSWORD DSH_OHOS_SIGN_STORE_PASSWORD DSH_OHOS_SIGN_TOOL)
@@ -55,11 +67,19 @@ RUNTIME="${DSH_OHOS_RUNTIME:?Set DSH_OHOS_RUNTIME to the zip from runtime/ohos/p
 RUNTIME="$(cd "$(dirname "$RUNTIME")" && pwd)/$(basename "$RUNTIME")"
 [[ -f "$RUNTIME" ]] || { printf 'Missing runtime zip: %s\n' "$RUNTIME" >&2; exit 1; }
 PREBUILT=(libnode.so libdsh_flock.so libdsh_require_builtin.so)
+PYTHON_INPUTS="$APP/../runtime/ohos/package/native-python-bundle.py"
+PYTHON_LIBS=()
+python_libraries="$(python3 -I -B "$PYTHON_INPUTS" --runtime "$RUNTIME" "${NATIVE_PYTHON_ARGS[@]}")"
+if [[ ${#NATIVE_PYTHON_ARGS[@]} != 0 ]]; then
+  PREBUILT+=(libdsh_native_process.so)
+  [[ -f "$NATIVE_LIBS/libdsh_workspace_grants.so" ]] || { printf 'Native Python requires scoped workspace grants\n' >&2; exit 1; }
+  while IFS= read -r library; do PYTHON_LIBS+=("$library"); done <<< "$python_libraries"
+fi
 # Optional Python is one complete signed pair; never copy arbitrary extra libraries.
 if [[ -f "$NATIVE_LIBS/libdsh_python.so" || -f "$NATIVE_LIBS/libpython3.14.so" ]]; then
   PREBUILT+=(libdsh_python.so libpython3.14.so)
 fi
-if [[ -f "$NATIVE_LIBS/libdsh_linux.so" ]]; then PREBUILT+=(libdsh_linux.so); fi
+if [[ ${#LINUX_FLAGS[@]} == 0 && -f "$NATIVE_LIBS/libdsh_linux.so" ]]; then PREBUILT+=(libdsh_linux.so); fi
 if [[ -f "$NATIVE_LIBS/libdsh_workspace_grants.so" ]]; then PREBUILT+=(libdsh_workspace_grants.so); fi
 # Image is an explicit optional product library; SDK dependencies remain system libraries.
 if [[ -f "$NATIVE_LIBS/libdsh_image_codec.so" ]]; then PREBUILT+=(libdsh_image_codec.so); fi
@@ -83,6 +103,7 @@ restore() {
   if [[ -n "$PREPARED" ]]; then rm -rf "$PREPARED"; fi
   rm -rf pubspec_overrides.yaml ohos/.vendor
   for lib in "${PREBUILT[@]}"; do rm -f "$LIBS/$lib"; done
+  for lib in "${PYTHON_LIBS[@]}"; do rm -f "$LIBS/$lib"; done
   rmdir "$LIBS" ohos/entry/libs 2>/dev/null || true
   rm -rf "$RAWFILE/dsh-runtime"
   rmdir "$RAWFILE" 2>/dev/null || true
@@ -110,6 +131,7 @@ fi
 
 mkdir -p "$LIBS"
 for lib in "${PREBUILT[@]}"; do cp "$NATIVE_LIBS/$lib" "$LIBS/$lib"; done
+for lib in "${PYTHON_LIBS[@]}"; do cp "${NATIVE_PYTHON_ARGS[1]}/arm64-v8a/$lib" "$LIBS/$lib"; done
 mkdir -p "$RAWFILE"
 python3 -I - "$RUNTIME" "$RAWFILE" <<'PY_RUNTIME_ARCHIVE'
 import pathlib, sys, zipfile
@@ -123,7 +145,7 @@ with zipfile.ZipFile(transport) as bundle:
     bundle.extract(entries[0], rawfile)
 PY_RUNTIME_ARCHIVE
 python3 -I -B "$APP/../runtime/ohos/package/linux-assets.py" \
-  --runtime-zip "$RAWFILE/dsh-runtime/runtime.zip" --native-directory "$LIBS"
+  --runtime-zip "$RAWFILE/dsh-runtime/runtime.zip" --native-directory "$LIBS" "${LINUX_FLAGS[@]}"
 FLUTTER_ROOT="$(dirname "$(dirname "$(readlink -f "$(command -v "$FLUTTER")")")")"
 python3 -I -B "$APP/../tooling/ohos/patch_framework.py" "$FLUTTER_ROOT"
 if [[ "$MODE" == --release ]]; then
@@ -160,7 +182,10 @@ python3 -I -B "$APP/../tooling/ohos/prepare-forks.py" \
 # No icon tree shaking: oh-flutter's const_finder fails on its own Dart ("Invalid SDK hash").
 # ENABLE_FLEX_OVERFLOW: oh-flutter's release-only strategy shrinks the whole app's
 # device pixel ratio when a Column overflows. Android clips the overflow and carries on.
-"$FLUTTER" build hap "$MODE" --target-platform ohos-arm64 --no-tree-shake-icons --dart-define=ENABLE_FLEX_OVERFLOW=false
+DART_RUNTIME_FLAGS=()
+if [[ ${#LINUX_FLAGS[@]} != 0 ]]; then DART_RUNTIME_FLAGS+=(--dart-define=DSH_OHOS_WITHOUT_LINUX=true); fi
+"$FLUTTER" build hap "$MODE" --target-platform ohos-arm64 --no-tree-shake-icons \
+  --dart-define=ENABLE_FLEX_OVERFLOW=false "${DART_RUNTIME_FLAGS[@]}"
 python3 -I -B "$APP/../tooling/ohos/prepare-forks.py" \
   --verify-package-config "$APP/.dart_tool/package_config.json" --output "$APP/ohos/.vendor/forks" --after-build
 python3 -I -B "$APP/../tooling/ohos/prepare-forks.py" --verify-installed "$APP/ohos"
@@ -185,7 +210,7 @@ PY_EMBEDDING_FIXES
   done < "$PREPARED/fix-outputs.tsv"
 fi
 
-if [[ "$SIGN" == 1 ]]; then
+if [[ "$SIGN" == 1 || "$PROBE_NATIVE" == 1 || ${#LINUX_FLAGS[@]} -ne 0 || ${#NATIVE_PYTHON_ARGS[@]} != 0 ]]; then
   UNSIGNED=""
   for hap in "${UNSIGNED_CANDIDATES[@]}"; do
     [[ -f "$hap" ]] || continue
@@ -196,6 +221,25 @@ if [[ "$SIGN" == 1 ]]; then
     UNSIGNED="$hap"
   done
   [[ -n "$UNSIGNED" ]] || { printf 'No fresh unsigned HAP was produced\n' >&2; exit 1; }
+  python3 -I -B - "$UNSIGNED" "$PROBE_NATIVE" "${#LINUX_FLAGS[@]}" <<'PY_EXPERIMENTAL_LIBS'
+import pathlib
+import sys
+import zipfile
+
+hap, probe, without_linux = sys.argv[1:]
+with zipfile.ZipFile(hap) as bundle:
+    libraries = {pathlib.PurePosixPath(name).name for name in bundle.namelist() if name.startswith('libs/')}
+if ('libdsh_native_probe.so' in libraries) != (probe == '1'):
+    sys.exit('The compiled HAP does not match the requested isolation probe option')
+if without_linux == '1' and 'libdsh_linux.so' in libraries:
+    sys.exit('A HAP built without Linux cannot contain libdsh_linux.so')
+PY_EXPERIMENTAL_LIBS
+  if [[ ${#NATIVE_PYTHON_ARGS[@]} != 0 ]]; then
+    python3 -I -B "$PYTHON_INPUTS" --hap "$UNSIGNED" "${NATIVE_PYTHON_ARGS[@]}" >/dev/null
+  fi
+fi
+
+if [[ "$SIGN" == 1 ]]; then
   SIGNED="$APP/build/hap/dsh-go-$DISTRIBUTION-signed.hap"
   signing_python sign --input "$UNSIGNED" --output "$SIGNED"
   printf 'Signed and verified HAP: %s\n' "$SIGNED"
