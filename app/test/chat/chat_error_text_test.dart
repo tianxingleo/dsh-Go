@@ -10,7 +10,7 @@ void main() {
     (const DshCarrierLostException('raw'), '没能连上引擎'),
     (const DshClosedException(), '没能连上引擎'),
     (TimeoutException('raw'), '没能连上引擎'),
-    (const DshHttpException(500, 'raw'), '没能连上引擎'),
+    (const DshHttpException(500, 'raw'), '引擎拒绝了请求（500）'),
     (const DshHttpException(401, 'raw'), '没能通过引擎的验证'),
     (const DshHttpException(403, 'raw'), '没能通过引擎的验证'),
     (const DshCarrierRefusedException('AUTH', 'raw'), '没能通过引擎的验证'),
