@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#include "host-syscall-probe.h"
 #include <stdbool.h>
 #include <AbilityKit/native_child_process.h>
 #include <node_api.h>
@@ -30,7 +31,7 @@ static int pid_handle(pid_t pid)
 static napi_value supported(napi_env env, napi_callback_info info)
 {
     (void)info;
-    int fd = pid_handle(getpid());
+    int fd = DshHostCanProbeNativeTools() ? pid_handle(getpid()) : -1;
     bool ready = fd >= 0 && OH_Ability_IsNativeChildProcessSupported() &&
         syscall(SYS_landlock_create_ruleset, NULL, 0, 1) >= 3;
     if (fd >= 0) close(fd);

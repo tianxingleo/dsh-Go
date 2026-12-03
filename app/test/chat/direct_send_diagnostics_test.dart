@@ -493,6 +493,26 @@ void main() {
     _failure(before, stage: 'attachment_upload', category: 'remote_other');
   });
 
+  testWidgets('an HTTP upload rejection reports the status and leaves the attachment retryable', (tester) async {
+    final h = await _Harness.start(tester);
+    final attachment = _file();
+    h.peer.carrier.uploadError = const DshHttpException(413, 'synthetic upload rejection');
+    final before = _before();
+
+    expect(await h.chat.send(_text, attachments: [attachment]), isFalse);
+    expect(h.peer.carrier.prompts, isEmpty);
+    expect(
+      h.state.error,
+      appL10n.stateActionReason(appL10n.stateAttachmentUploadFailed, appL10n.stateEngineHttpRejected(413)),
+    );
+    _failure(before, stage: 'attachment_upload', category: 'http');
+
+    h.peer.carrier.uploadError = null;
+    expect(await h.chat.send(_text, attachments: [attachment]), isTrue);
+    expect(h.peer.carrier.argsOf('fileUploads/upload'), hasLength(2));
+    expect(h.peer.carrier.prompts, hasLength(1));
+  });
+
   testWidgets('failed image fallback upload reports its own unknown stage', (tester) async {
     final h = await _Harness.start(tester);
     h.peer.carrier.rejectImages = true;

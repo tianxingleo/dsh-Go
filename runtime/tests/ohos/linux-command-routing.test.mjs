@@ -14,7 +14,7 @@ import { GuestPeer, until } from './linux-control-fixture.mjs';
 // Production router, virtual shell Worker, Linux adapter, LinuxControl and
 // LinuxRuntimeBackend. Only the guest is an explicit peer on a real socket that
 // answers start frames the way the agent does; owner/native are not involved.
-async function fixture(t, { enable = true, waitMs } = {}) {
+async function fixture(t, { enable = true, waitMs, iec } = {}) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'linux-routing-')));
   const work = join(root, 'work'), outside = join(root, 'outside'), spill = join(root, 'spill');
   await Promise.all([work, outside, spill].map(path => mkdir(path)));
@@ -56,20 +56,42 @@ async function fixture(t, { enable = true, waitMs } = {}) {
     } };
   } });
   const router = new CommandRouter({ workspaceRoots: [work] },
-    { linux: roots => new LinuxCommandBackend({ control, ...roots }, { waitMs }) });
+    { iec, linux: roots => new LinuxCommandBackend({ control, ...roots }, { waitMs }) });
   t.after(async () => {
     await router.dispose(); await control.shutdown(); socket.destroy(); remote.destroy();
     await new Promise(resolve => server.close(resolve)); await rm(root, { recursive: true, force: true });
   });
   const command = (action, fields = {}) => { const state = control.status(); return control.command({ v: 1, instanceId: state.instanceId, attemptId: state.attemptId, action, ...fields }); };
   if (enable) { command('setEnabled', { enabled: true }); await until(() => control.status().admission); }
-  const bash = (script, { mode = 'workspace-write', cwd = work, signal } = {}) => {
-    const job = router.spawn({ argv: router.prepare(['bash', '-c', script], { mode, workspaceRoot: work }), cwd, graceMs: 1000, signal,
+  const bash = (script, { mode = 'workspace-write', cwd = work, signal, nativeNetworkApproval } = {}) => {
+    const job = router.spawn({ argv: router.prepare(['bash', '-c', script], { mode, workspaceRoot: work, nativeNetworkApproval }), cwd, graceMs: 1000, signal,
       env: {}, stdio: { stdin: 'ignore', stdout: { maxBytes: 65536 }, stderr: { maxBytes: 65536 } } });
     return job.done.then(outcome => ({ ...outcome, stdout: job.collected.stdout.snapshot().bytes.toString(), stderr: job.collected.stderr.snapshot().bytes.toString() }));
   };
   return { root, work, outside, router, control, peer, starts, replies, write, finish, command, bash, options: () => options };
 }
+
+test('the explicit linux prefix selects the guest even when native Python is available', async t => {
+  const nativeArgs = [];
+  const iec = {
+    commands: ['python3'], capabilities: { confinement: ['workspace-write'] },
+    supports: command => command === 'python3',
+    prepare: argv => argv,
+    spawn({ argv }) { nativeArgs.push(argv); throw new Error('unexpected native job'); },
+    async dispose() {},
+  };
+  const f = await fixture(t, { iec });
+  f.replies.push(start => { f.write(start.job, 'stdout', 'guest Python\n'); f.finish(start.job); });
+  const result = await f.bash('linux python3 --version');
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.equal(result.stdout, 'guest Python\n');
+  assert.deepEqual(f.starts[0].argv, ['python3', '--version']);
+  const denied = await f.bash('linux python3 --version', { nativeNetworkApproval: {} });
+  assert.equal(denied.exitCode, 126);
+  assert.match(denied.stderr, /ERR_OHOS_BACKEND_CONFINEMENT/);
+  assert.equal(f.starts.length, 1);
+  assert.deepEqual(nativeArgs, []);
+});
 
 test('an agent script runs gh, python3 and pip as guest jobs that see only their session directories', async t => {
   const f = await fixture(t);

@@ -160,6 +160,7 @@ class RuntimeStage:
     def write(self, destination, readelf, patch, sdk_lib):
         for name in ('native_extensions.py', 'tool_network.py'):
             add(self.assets, name, TOOL_SOURCE / name)
+        add(self.assets, 'install_pure.py', TOOL_SOURCE / 'install-pure.py')
         for directory, items in [('python', self.assets), ('notices', self.notices)]:
             for name, source in sorted(items.items()):
                 output = destination / directory / name

@@ -6,6 +6,7 @@ import { PassThrough } from 'node:stream';
 import { buffer } from 'node:stream/consumers';
 import { test } from 'node:test';
 import { CommandRouter } from '../../ohos/process/command-router.mjs';
+import { loadNativeIecBridge } from '../../ohos/process/iec-native.mjs';
 import { createIecBackend } from '../../ohos/process/iec-backend.mjs';
 import { createIsolatedPythonBackend } from '../../ohos/process/python-backend.mjs';
 
@@ -87,6 +88,23 @@ test('the owner may grant one job a network capability that is revoked as soon a
   job.complete({ signal: 15 });
   assert.deepEqual(await handle.done, { exitCode: null, signal: 'SIGTERM' });
   await backend.dispose();
+});
+
+test('npm requires a writable scope and routes pinned installation through the packaged Python worker', async () => {
+  const { backend, first } = fixture();
+  const packages = createIsolatedPythonBackend(backend, { packages: true });
+  const scope = { mode: 'workspace-write', workspaceRoot: '/fixture' };
+  assert.equal(packages.accepts({ ...scope, mode: 'read-only' }, ['npm']), false);
+  const sha = '3'.repeat(64);
+  const argv = packages.prepare(['npm', 'install', '@org/name@1.2.3', '--sha256', sha], scope);
+  const job = packages.spawn(spec(argv, scope.workspaceRoot));
+  const { spec: admitted, job: running } = await first;
+  assert.deepEqual(admitted.argv, ['python3', '-m', 'dsh_package', 'npm', '@org/name', 'install', '1.2.3', sha]);
+  running.stdout.end();
+  running.stderr.end();
+  running.complete({ exitCode: 0 });
+  await job.done;
+  await packages.dispose();
 });
 
 test('native Python needs verified confinement and consumes only the original grant', async t => {
@@ -182,4 +200,32 @@ test('an approved virtual shell forwards a native tool with the original workspa
   assert.equal((await shell.done).exitCode, 0);
   assert.equal((await stdout).toString(), 'native interpreter\n');
   assert.equal((await stderr).length, 0);
+});
+
+test('approved HTTPS works without native filesystem isolation and never admits a local shell', async () => {
+  const origin = 'https://example.test';
+  const workspaceRoot = '/workspaces/11111111-2222-3333-4444-555555555555';
+  const policy = { mode: 'read-only', workspaceRoot, nativeNetworkApproval: {} };
+  const broker = { async request({ url, method }) {
+    assert.equal(url, origin);
+    assert.equal(method, 'GET');
+    return { status: 200, headers: {}, body: Buffer.from('ok') };
+  } };
+  const bridge = loadNativeIecBridge(undefined, granted => {
+    assert.equal(granted, policy);
+    return broker;
+  });
+  const argv = ['curl', '-fsS', origin];
+  assert.equal(bridge.accepts(policy, argv), true);
+  assert.equal(bridge.accepts(policy, ['iec-git', 'ls-remote', origin]), true);
+  assert.equal(bridge.accepts(policy, ['git', 'clone', origin]), false);
+  assert.equal(bridge.accepts(policy, ['ssh', 'user@example.test']), false);
+  assert.equal(bridge.accepts(policy, ['sh', '-c', 'pwd']), false);
+  assert.equal(bridge.accepts({ mode: 'read-only', workspaceRoot }, argv), false);
+  assert.equal(bridge.accepts({ ...policy, workspaceRoot: '/tmp' }, argv), false);
+  const signal = new AbortController().signal;
+  const session = await bridge.start({ argv, cwd: workspaceRoot, policy, signal,
+    network: bridge.createNetworkGrant(policy, argv) });
+  assert.equal((await buffer(session.stdout)).toString(), 'ok');
+  assert.deepEqual(await session.done, { exitCode: 0, signal: null });
 });

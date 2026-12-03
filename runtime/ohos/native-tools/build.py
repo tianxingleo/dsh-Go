@@ -16,8 +16,11 @@ sys.path.insert(0, str(HERE.parent / 'host'))
 import napi_isolation
 
 COMMANDS = {'libmksh.so': 'main', 'libtoybox.so': 'bsh_toybox_main',
+            'libdsh_iec_job.so': 'DshRunIecCommand',
             'libgit.so': 'iec_git_main', 'libcurlcmd.so': 'iec_curl_main',
-            'libdropbear.so': 'cli_main'}
+            'libdropbear.so': 'cli_main', 'libjqcmd.so': 'iec_jq_main',
+            'libbsdtar.so': 'iec_bsdtar_main', 'libbsdcpio.so': 'iec_bsdcpio_main',
+            'libbsdunzip.so': 'iec_bsdunzip_main', 'libzipcmd.so': 'iec_zip_main'}
 PYTHON_LIBS = {'libpython3.12.so': 'libdsh_iec_python.so',
                'libcrypto.so.3': 'libdsh_iec_crypto.so', 'libssl.so.3': 'libdsh_iec_ssl.so',
                'libz.so': 'libdsh_iec_z.so', 'libsqlite3.so': 'libdsh_iec_sqlite3.so',
@@ -94,7 +97,8 @@ def main():
         subprocess.run([*common, '-DNAPI_VERSION=8', '-include', rename, '-I', headers,
                         HERE / 'iec-binding.c', '-L', node.parent, '-lnode', '-lchild_process',
                         f'-Wl,-soname,{binding.name}', '-o', binding], check=True)
-        subprocess.run([*common, HERE / 'iec-child.c', '-ldl', f'-Wl,-soname,{child.name}', '-o', child], check=True)
+        subprocess.run([*common, HERE / 'iec-child.c', HERE / 'python_job_policy.c', HERE / 'workspace_snapshot.c',
+                        '-ldl', f'-Wl,-soname,{child.name}', '-o', child], check=True)
         napi_isolation.verify(headers, rename, node, readelf, binding, 'addon')
 
         # Only known command DSOs from the versioned build output enter the
@@ -107,6 +111,12 @@ def main():
             shutil.copy2(source, staging / name)
         shutil.copytree(iec / 'licenses', staging / 'native-tool-notices')
         shutil.copy2(iec / 'sources.txt', staging / 'native-tool-notices' / 'sources.txt')
+        patches = sorted(iec.glob('*.patch'))
+        if patches:
+            destination = staging / 'native-tool-notices' / 'patches'
+            destination.mkdir()
+            for patch in patches:
+                shutil.copy2(patch, destination / (patch.name + '.txt'))
         if args.python:
             install_python(args.python.resolve(), staging, readelf, args.patchelf.resolve())
         digest = {}

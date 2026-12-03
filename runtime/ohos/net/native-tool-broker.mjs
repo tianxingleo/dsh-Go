@@ -1,6 +1,7 @@
 import { lookup as systemLookup } from 'node:dns/promises';
 import { Agent, request as httpsRequest } from 'node:https';
-import { BlockList, isIP } from 'node:net';
+import { BlockList, createConnection, isIP } from 'node:net';
+import { once } from 'node:events';
 
 const excluded = new BlockList();
 for (const [address, prefix] of [
@@ -27,13 +28,20 @@ const error = (code, message) => Object.assign(new Error(message), { code });
 const denied = () => error('ERR_OHOS_NATIVE_NETWORK_DENIED', '原生作业的联网授权不包含该目标或请求');
 const limit = () => error('ERR_OHOS_NATIVE_NETWORK_LIMIT', '原生作业网络请求超出限制');
 
-function destination(input) {
+function destination(input, protocol = 'https:') {
   if (typeof input !== 'string' || input.length > 8192) throw denied();
   let url;
   try { url = new URL(input); } catch { throw denied(); }
-  if (url.protocol !== 'https:' || url.port || url.username || url.password || url.hash
+  if (url.protocol !== protocol || (protocol === 'https:' && url.port) || url.username || url.password || url.hash
       || isIP(url.hostname) || !/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(url.hostname)) throw denied();
   return url;
+}
+
+function sshDestination(input) {
+  const url = destination(input, 'ssh:');
+  const port = Number(url.port || 22);
+  if (url.pathname && url.pathname !== '/' || url.search || port < 1 || port > 65535) throw denied();
+  return { hostname: url.hostname, port, origin: `ssh://${url.hostname}:${port}` };
 }
 
 async function withAbort(promise, signal) {
@@ -47,6 +55,7 @@ async function withAbort(promise, signal) {
 
 export function nativeToolOrigins(origins) {
   return [...new Set(origins.map(origin => {
+    if (typeof origin === 'string' && origin.startsWith('ssh://')) return sshDestination(origin).origin;
     const url = destination(origin);
     if (url.pathname !== '/' || url.search) throw denied();
     return url.origin;
@@ -55,15 +64,44 @@ export function nativeToolOrigins(origins) {
 
 /** A host-owned HTTPS grant for one admitted job. No process environment, cookies or global agent take part. */
 export function createNativeToolBroker({ origins, signal: jobSignal, ca, maxBytes = 8 * 1024 * 1024,
-  timeoutMs = 30_000, concurrency = 4 }, { lookup = systemLookup, request = httpsRequest } = {}) {
+  timeoutMs = 30_000, concurrency = 4 }, { lookup = systemLookup, request = httpsRequest, connect = createConnection } = {}) {
   const allowed = new Set(nativeToolOrigins(origins));
   for (const value of [maxBytes, timeoutMs, concurrency]) {
     if (!Number.isInteger(value) || value < 1 || value > 2147483647) throw new TypeError('Invalid native network limit');
   }
   const lifetime = new AbortController();
   let active = 0;
+  async function pinAddress(hostname, signal) {
+    const addresses = await withAbort(lookup(hostname, { all: true }), signal);
+    if (!addresses.length || addresses.length > 32 || !addresses.every(routable)) throw denied();
+    return (_host, options, callback) => {
+      const matching = options.family ? addresses.filter(({ family }) => options.family === family) : addresses;
+      if (!matching.length) { callback(denied()); return; }
+      if (options.all) callback(null, matching);
+      else callback(null, matching[0].address, matching[0].family);
+    };
+  }
   return {
     close() { lifetime.abort(denied()); },
+
+    async openSsh(input, signal) {
+      const { hostname, port, origin } = sshDestination(input);
+      if (!allowed.has(origin)) throw denied();
+      if (active >= concurrency) throw limit();
+      const activeSignal = AbortSignal.any([lifetime.signal, jobSignal, signal].filter(Boolean));
+      const connectionSignal = AbortSignal.any([activeSignal, AbortSignal.timeout(timeoutMs)]);
+      active++;
+      let socket;
+      try {
+        const pinned = await pinAddress(hostname, connectionSignal);
+        socket = connect({ host: hostname, port, lookup: pinned, autoSelectFamily: true, allowHalfOpen: true,
+          signal: activeSignal });
+        socket.on('error', () => {});
+        await withAbort(once(socket, 'connect'), connectionSignal);
+        socket.once('close', () => active--);
+        return socket;
+      } catch (error) { active--; socket?.destroy(); throw error; }
+    },
 
     async request({ url: input, method = 'GET', headers = {}, body, signal }) {
       const url = destination(input);
@@ -85,15 +123,8 @@ export function createNativeToolBroker({ origins, signal: jobSignal, ca, maxByte
       active++;
       let agent;
       try {
-        const addresses = await withAbort(lookup(url.hostname, { all: true }), requestSignal);
-        if (!addresses.length || addresses.length > 32 || !addresses.every(routable)) throw denied();
         // Preserve the hostname for TLS/SNI. The connection only sees the checked DNS result.
-        const pinned = (_host, options, callback) => {
-          const matching = options.family ? addresses.filter(({ family }) => options.family === family) : addresses;
-          if (!matching.length) { callback(denied()); return; }
-          if (options.all) callback(null, matching);
-          else callback(null, matching[0].address, matching[0].family);
-        };
+        const pinned = await pinAddress(url.hostname, requestSignal);
         agent = new Agent({ ca, lookup: pinned, autoSelectFamily: true, proxyEnv: {} });
         const response = await new Promise((resolve, reject) => {
           const connection = request(url, { method, headers: forwarded, agent, signal: requestSignal,

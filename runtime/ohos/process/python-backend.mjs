@@ -4,24 +4,51 @@ import { PassThrough, Writable } from 'node:stream';
 
 const failure = (code, message) => Object.assign(new Error(message), { code });
 export const pythonCommandName = command => /^(?:\/(?:usr\/)?bin\/)?(python3?|pip)$/.exec(command)?.[1];
+export const nativePackageCommandName = command => /^(?:\/(?:usr\/)?bin\/)?(npm|dsh-package)$/.exec(command)?.[1];
+
+function packageCommand(name, args) {
+  if (name === 'dsh-package') return ['python3', '-m', 'dsh_package', ...args];
+  const [action, release, option, sha256] = args;
+  if (action === 'install' && release && option === '--sha256' && args.length === 4) {
+    const split = release.lastIndexOf('@');
+    if (split > 0) {
+      return ['python3', '-m', 'dsh_package', 'npm', release.slice(0, split), 'install', release.slice(split + 1), sha256];
+    }
+  }
+  if (action === 'rollback' && release && args.length === 2) {
+    return ['python3', '-m', 'dsh_package', 'npm', release, 'rollback'];
+  }
+  if (action === 'export' && release && args.length === 2) {
+    return ['python3', '-I', '-m', 'install_pure', 'npm', release, 'export'];
+  }
+  throw failure('ERR_OHOS_PACKAGE_ARGUMENT', 'npm 支持 install 包名@版本 --sha256 摘要、rollback 包名和 export 包名');
+}
 
 /** Routes Python CLI to the same isolated provider as the native shell. */
-export function createIsolatedPythonBackend(iec) {
-  const command = ([name, ...args]) => pythonCommandName(name) === 'pip'
-    ? ['python3', '-m', 'pip', ...args]
-    : ['python3', ...args];
+export function createIsolatedPythonBackend(iec, { packages = false } = {}) {
+  const packageNames = packages ? ['npm', 'dsh-package'] : [];
+  const commands = Object.freeze(['python', 'python3', ...packageNames]);
+  const command = ([name, ...args]) => {
+    const pkg = nativePackageCommandName(name);
+    if (pkg && packages) return packageCommand(pkg, args);
+    return pythonCommandName(name) === 'pip' ? ['python3', '-m', 'pip', ...args] : ['python3', ...args];
+  };
   return {
-    commands: Object.freeze(['python', 'python3']),
+    commands,
     capabilities: iec.capabilities,
     live: iec.live,
-    accepts: (policy, argv) => iec.accepts(policy, command(argv)),
+    accepts: (policy, argv) => {
+      const pkg = nativePackageCommandName(argv[0]);
+      return pkg ? packages && policy?.mode === 'workspace-write' && iec.accepts(policy, ['python3'])
+        : iec.accepts(policy, command(argv));
+    },
     prepare: (argv, policy, signal) => iec.prepare(command(argv), policy, signal),
     spawn: spec => iec.spawn(spec),
     async forward({ argv, policy, signal, ...spec }) {
       const output = { stdout: [], stderr: [] };
       let size = 0, overflow = false, exitCode;
       try {
-        if (!/^python3?$/.test(argv[0])) throw failure('ERR_OHOS_PYTHON_COMMAND', '转交的命令不属于已注册的 Python 工具');
+        if (!commands.includes(argv[0])) throw failure('ERR_OHOS_PYTHON_COMMAND', '转交的命令不属于已注册的原生工具');
         const prepared = iec.prepare(command(argv), policy, signal);
         const job = iec.spawn({ ...spec, argv: prepared, signal, graceMs: 1000,
           stdio: { stdin: { data: spec.stdin }, stdout: 'pipe', stderr: 'pipe' } });

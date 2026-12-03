@@ -34,7 +34,8 @@ export async function* encodeWorkspaceSnapshot(fs, grant, { signal, inventory } 
       if (Buffer.byteLength(path) > 4095) throw fail('ERR_WORKSPACE_LIMIT', '授权工作区路径超出导入上限');
       const info = await fs.lstatExact(path);
       if (info.isDirectory) {
-        inventory?.set(path.slice(1), { kind: 1 });
+        inventory?.set(path.slice(1), { kind: 1, identity: `${info.dev}:${info.ino}`,
+          version: observation(info) });
         yield header(1, path.slice(1));
         yield* directory(path, info, depth + 1);
         continue;
@@ -58,7 +59,7 @@ export async function* encodeWorkspaceSnapshot(fs, grant, { signal, inventory } 
       if (received !== size || observation(info) !== observation(await fs.lstatExact(path))) {
         throw fail('ERR_WORKSPACE_CHANGED', '导入时授权文件发生变更');
       }
-      if (inventory) inventory.set(path.slice(1), { kind, sha256: digest.digest('hex') });
+      if (inventory) inventory.set(path.slice(1), { kind, version: observation(info), sha256: digest.digest('hex') });
     }
     if (observation(before) !== observation(await fs.lstatExact(dir))) {
       throw fail('ERR_WORKSPACE_CHANGED', '导入时授权文件夹发生变更');
@@ -99,15 +100,13 @@ export async function* exportGrantedWorkspace(workspaceRoot, signal, expectedGra
   }
 }
 
-/** Accept a fully reaped worker's file snapshot. The App may publish new
- * entries only. Edits, deletions, special names and partial frames are refused
- * before the caller receives anything to publish. */
-export async function receiveWorkspaceOutputs(stream, original) {
+/** Decode the full snapshot before any writes. Publish new paths and edits
+ * before retiring missing paths, so a move cannot discard its only copy. */
+export async function receiveWorkspaceOutputs(stream, original, { complete = false } = {}) {
   const iterator = stream[Symbol.asyncIterator]();
   let available = Buffer.alloc(0), remaining = maxBytes, entries = 0;
   const seen = new Set(), directories = new Set(), outputs = [];
   const malformed = () => fail('ERR_OHOS_NATIVE_OUTPUT', '原生作业返回了无效或不完整的工作区结果');
-  const replacement = () => fail('ERR_OHOS_NATIVE_OUTPUT_REPLACE', '当前原生后端只能发布新文件。修改、移走或删除既有文件需要兼容后端');
   async function exact(size, optional = false) {
     const bytes = Buffer.allocUnsafe(size);
     for (let offset = 0; offset < size;) {
@@ -135,7 +134,9 @@ export async function receiveWorkspaceOutputs(stream, original) {
       const kind = header.readUInt8(0), length = header.readUInt16BE(1), size = header.readUInt32BE(3);
       if (!kind && !length && !size) {
         if (await exact(1, true)) throw malformed();
-        for (const path of original.keys()) if (!seen.has(path)) throw replacement();
+        for (const [path, before] of [...original].reverse()) {
+          if (!seen.has(path)) outputs.push({ path, before });
+        }
         return outputs;
       }
       if (kind < 1 || kind > 3 || !length || length > 4094 || size > remaining
@@ -148,12 +149,29 @@ export async function receiveWorkspaceOutputs(stream, original) {
       if (kind === 1) directories.add(path);
       remaining -= size;
       const data = kind === 1 ? undefined : await exact(size);
+      if (complete) {
+        outputs.push({ path, kind, data });
+        continue;
+      }
       const before = original.get(path);
       if (before) {
-        if (kind !== before.kind || (data && createHash('sha256').update(data).digest('hex') !== before.sha256)) {
-          throw replacement();
+        if ((kind === 1) !== (before.kind === 1)) {
+          throw fail('ERR_OHOS_NATIVE_OUTPUT_REPLACE', '原生作业无法在同一路径交换文件和目录');
+        }
+        if (data && (kind !== before.kind || createHash('sha256').update(data).digest('hex') !== before.sha256)) {
+          outputs.push({ path, kind, data, before });
         }
       } else outputs.push({ path, kind, data });
     }
   } finally { await iterator.return?.(); }
+}
+
+export async function* encodeWorkspaceEntries(entries, signal) {
+  yield Buffer.from('DSHWS1\n');
+  for (const { path, kind, data } of entries) {
+    signal?.throwIfAborted();
+    yield header(kind, path, data?.length);
+    if (data?.length) yield data;
+  }
+  yield header(0);
 }

@@ -21,7 +21,11 @@ python3 -B "$HERE/stage-iec.py" --guncat "$GUNCAT" --out "$WORK/source"
 IEC="$WORK/source/third_party/bettersh/iec"
 THIRD="$IEC/thirdparty"
 HAR="$IEC/platform/ohos/har/libs/arm64-v8a"
-patch --batch --forward --fuzz=0 -d "$IEC" -p1 -i "$HERE/iec-private-transport.patch"
+patches=(iec-private-transport.patch iec-private-launchers.patch iec-attached-stdio.patch)
+if [[ "$STAGE" == all ]]; then patches+=(iec-mbedtls.patch); fi
+for name in "${patches[@]}"; do
+  patch --batch --forward --fuzz=0 -d "$IEC" -p1 -i "$HERE/$name"
+done
 mkdir -p "$THIRD" "$IEC/build/jq" "$WORK/artifacts/licenses"
 
 git_input() {
@@ -49,9 +53,11 @@ run() {
 }
 
 cp "$WORK/source/UPSTREAM-COMMITS.txt" "$WORK/artifacts/sources.txt"
-install -m 0644 "$HERE/iec-private-transport.patch" "$WORK/artifacts/"
-printf 'DSH IEC transport patch sha256:%s\n' "$(sha256sum < "$WORK/artifacts/iec-private-transport.patch" | cut -d' ' -f1)" \
-  >> "$WORK/artifacts/sources.txt"
+for name in "${patches[@]}"; do
+  install -m 0644 "$HERE/$name" "$WORK/artifacts/"
+  printf 'DSH %s sha256:%s\n' "$name" "$(sha256sum < "$WORK/artifacts/$name" | cut -d' ' -f1)" \
+    >> "$WORK/artifacts/sources.txt"
+done
 git_input mksh https://github.com/openharmony/third_party_mksh refs/tags/OpenHarmony-v6.1-Release 7635e6b2ebe700b0dee54dccdea688a4a363e43b
 git_input toybox https://github.com/landley/toybox refs/tags/0.8.14 b7ec52ac35e075caffca5d330995d44e8dbfc8c3
 run build_mksh.sh
@@ -60,7 +66,9 @@ libraries=(libmksh.so libtoybox.so)
 
 if [[ "$STAGE" == all ]]; then
   archive_input zlib "$THIRD/zlib-1.3.1.tar.gz"
-  archive_input openssl "$THIRD/openssl-3.0.22.tar.gz"
+  archive_input mbedtls "$THIRD/mbedtls-3.6.8.tar.bz2"
+  printf '%s\n' 'Mbed TLS source 82e69999f91126589a28b70dd75b69fbcabe2711 GPL-2.0-or-later' \
+    >> "$WORK/artifacts/sources.txt"
   archive_input curl "$THIRD/curl-8.22.0.tar.gz"
   archive_input libarchive "$THIRD/libarchive-3.7.7.tar.xz"
   archive_input jq "$IEC/build/jq/jq.tar.gz"
@@ -71,7 +79,16 @@ if [[ "$STAGE" == all ]]; then
   if [[ ! -f "$THIRD/dropbear/configure" ]]; then
     (cd "$THIRD/dropbear" && autoreconf -fi)
   fi
-  for recipe in optional/build_zlib.sh optional/build_openssl.sh optional/build_pcre2.sh \
+  mkdir "$THIRD/mbedtls"
+  tar -xjf "$THIRD/mbedtls-3.6.8.tar.bz2" -C "$THIRD/mbedtls" --strip-components=1
+  cmake -S "$THIRD/mbedtls" -B "$IEC/build/mbedtls-build" -G Ninja \
+    -DCMAKE_TOOLCHAIN_FILE="$SDK/native/build/cmake/ohos.toolchain.cmake" \
+    -DOHOS_ARCH=arm64-v8a -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_LIBDIR=lib \
+    -DCMAKE_INSTALL_PREFIX="$IEC/build/mbedtls" -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+    -DCMAKE_C_FLAGS=-Wno-unused-command-line-argument \
+    -DENABLE_PROGRAMS=OFF -DENABLE_TESTING=OFF
+  cmake --build "$IEC/build/mbedtls-build" --target install --parallel "${JOBS:-4}"
+  for recipe in optional/build_zlib.sh optional/build_pcre2.sh \
     optional/build_curl.sh build_libarchive.sh build_extra_commands.sh optional/build_jq.sh \
     optional/build_curlcmd.sh optional/build_dropbear.sh optional/build_git.sh; do
     run "$recipe"
@@ -81,8 +98,19 @@ if [[ "$STAGE" == all ]]; then
     -DOHOS_ARCH=arm64-v8a -DCMAKE_BUILD_TYPE=Release
   cmake --build "$IEC/build/har" --target iec_har ncploader --parallel "${JOBS:-4}"
   install -m 0644 "$IEC/build/har/libiec_server.so" "$IEC/build/har/libncploader.so" "$HAR/"
+  install -m 0644 "$HERE/iec-job.cpp" "$HERE/iec-job.h" "$HERE/iec-job.cmake" "$IEC/"
+  printf '\ninclude(iec-job.cmake)\n' >> "$IEC/CMakeLists.txt"
+  cmake -S "$IEC" -B "$IEC/build/dsh-job" -G Ninja \
+    -DCMAKE_TOOLCHAIN_FILE="$SDK/native/build/cmake/ohos.toolchain.cmake" \
+    -DOHOS_ARCH=arm64-v8a -DCMAKE_BUILD_TYPE=Release
+  cmake --build "$IEC/build/dsh-job" --target dsh_iec_job --parallel "${JOBS:-4}"
+  install -m 0644 "$IEC/build/dsh-job/dist/libdsh_iec_job.so" "$HAR/"
+  "$LLVM/llvm-nm" --defined-only "$HAR/libgit-remote-http.so" > "$WORK/git-tls-symbols.txt"
+  awk '/ mbedtls_ssl_handshake$/ { found = 1 }
+       / (SSL_connect|SSL_do_handshake|mbedtls_everest_setup)$/ { unexpected = 1 }
+       END { exit !found || unexpected }' "$WORK/git-tls-symbols.txt"
   libraries+=(libarchive.so.13 libbsdtar.so libbsdcpio.so libbsdunzip.so libzipcmd.so libjqcmd.so \
-    libcurlcmd.so libdropbear.so libgit.so libgit-remote-http.so libiec_server.so libncploader.so)
+    libcurlcmd.so libdropbear.so libgit.so libgit-remote-http.so libiec_server.so libncploader.so libdsh_iec_job.so)
 fi
 
 mkdir "$WORK/artifacts/lib"
@@ -93,7 +121,8 @@ for file in "${libraries[@]}"; do
 done
 license_names=(BetterSH-MIT IEC-MIT mksh-MirOS toybox-0BSD)
 if [[ "$STAGE" == all ]]; then
-  license_names+=(Apache-2.0-OpenSSL GPL-2.0 curl-LICENSE dropbear-MIT jq-MIT libarchive-BSD-2-Clause oniguruma-BSD-2-Clause)
+  license_names+=(GPL-2.0 curl-LICENSE dropbear-MIT jq-MIT libarchive-BSD-2-Clause oniguruma-BSD-2-Clause)
+  install -m 0644 "$THIRD/mbedtls/LICENSE" "$WORK/artifacts/licenses/mbedtls-LICENSE.txt"
   install -m 0644 "$THIRD/pcre2/LICENCE.md" "$WORK/artifacts/licenses/pcre2-LICENCE.md"
   install -m 0644 "$THIRD/pcre2/COPYING" "$WORK/artifacts/licenses/pcre2-COPYING.txt"
   install -m 0644 "$THIRD/zlib-1.3.1/LICENSE" "$WORK/artifacts/licenses/zlib-LICENSE.txt"

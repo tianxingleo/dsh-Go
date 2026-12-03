@@ -16,7 +16,7 @@ diff --git a/node_modules/@deepseek-ai/dsh-tool-bash/lib/index.js b/node_modules
 +				...nativeNetworkApproval ? { network_origins: {
 +					type: "array",
 +					items: { type: "string" },
-+					description: "Exact HTTPS origins required by this isolated native job. This asks for explicit per-call approval and keeps the current file policy."
++					description: "Exact HTTPS or SSH origins required by this isolated native job. This asks for explicit per-call approval and keeps the current file policy."
 +				} } : {},
  				...escalationModes.length > 0 ? {
  					sandbox_permissions: {
@@ -27,7 +27,7 @@ diff --git a/node_modules/@deepseek-ai/dsh-tool-bash/lib/index.js b/node_modules
  				};
 +				let networkTicket;
 +				if (args.network_origins !== void 0) {
-+					if (!nativeNetworkApproval) throw new Error("Native tool HTTPS approval is unavailable in this runtime");
++					if (!nativeNetworkApproval) throw new Error("Native tool network approval is unavailable in this runtime");
 +					networkTicket = await nativeNetworkApproval({
 +						origins: args.network_origins, policy, approval: ctx.get("approval"),
 +						agent: exec.agent, callId: exec.callId, signal: exec.signal

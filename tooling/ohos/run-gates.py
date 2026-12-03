@@ -1125,8 +1125,10 @@ def main():
     g.run('linux-assets-package', lambda: g.py(rt + 'linux-assets-package.test.py'), needs=('tools',), tests=[rt + 'linux-assets-package.test.py'], scope='Actual six-file composition, ZIP integrity and pre-SDK native pairing with small data fixtures; no guest/HAP/device claim')
     g.run('native-pure-packages', lambda: g.py(rt + 'native-pure-packages.test.py'), needs=('tools',),
           tests=[rt + 'native-pure-packages.test.py'], scope='Versioned pure wheel/npm install, interrupted extraction, rollback and archive admission')
+    g.run('native-package-store', lambda: g.node('--test', s / (rt + 'native-package-store.test.mjs')), needs=('tools',),
+          tests=[rt + 'native-package-store.test.mjs'], scope='Persistent package generations, workspace receipts and concurrent publication')
     g.run('native-tool-broker', lambda: g.node('--test', s / (rt + 'native-tool-broker.test.mjs')), needs=('tools',),
-          tests=[rt + 'native-tool-broker.test.mjs'], scope='HTTPS origin and DNS admission, TLS options, bounded responses and job revocation')
+          tests=[rt + 'native-tool-broker.test.mjs'], scope='HTTPS and SSH admission, pinned DNS, bounded responses and job revocation')
     g.run('native-tool-approval', lambda: g.node('--test', s / (rt + 'native-tool-approval.test.mjs')), needs=('tools',),
           tests=[rt + 'native-tool-approval.test.mjs'], scope='Existing approval result, exact workspace grant identity, origin denial and per-call revocation')
     g.run('native-workspace-snapshot', lambda: g.node('--test', s / (rt + 'native-workspace-snapshot.test.mjs')), needs=('tools',),
@@ -1197,7 +1199,7 @@ def main():
                      [rt + 'node-streaming-stdin.test.mjs', rt + 'plugin-process.test.mjs',
                       rt + 'mcp-command-router.test.mjs', rt + 'python-command-router.test.mjs',
                       rt + 'command-router-ownership.test.mjs', rt + 'linux-command-routing.test.mjs',
-                      rt + 'iec-backend.test.mjs'],
+                      rt + 'iec-backend.test.mjs', rt + 'agent-guidance.test.mjs'],
                      mode=mode, imports=(["runtime/ohos/sim/marker.mjs"] if mode == 'plain' else []) + ['runtime/ohos/process/node-worker-preload.mjs'],
                      needs=('prepared-inputs', 'android-targets', 'build-bash', 'build-regex'),
                      extra=lambda: {'DSH_PREFIX': str(prefix())})

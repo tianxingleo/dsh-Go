@@ -1,0 +1,154 @@
+diff --git a/exec/exec_server.cpp b/exec/exec_server.cpp
+index fad821f..993907b 100644
+--- a/exec/exec_server.cpp
++++ b/exec/exec_server.cpp
+@@ -12,6 +12,7 @@
+ #include <termios.h>
+ #include <unistd.h>
+ 
++#include <algorithm>
+ #include <cerrno>
+ #include <cstdio>
+ #include <cstdlib>
+@@ -399,9 +400,11 @@ void ApplyRequestEnvironment(const SpawnRequest& req) {
+  * not be remembered, or the next perfectly startable command pays for it. */
+ static std::atomic<bool> g_ncp_refused{false};
+ 
+-static pid_t StartChild(SpawnRequest* req, LaunchKind kind, std::string* why) {
++static pid_t StartChild(SpawnRequest* req, LaunchKind kind, std::string* why, bool private_job) {
+     // The launcher may name the relationship it needs; 0 leaves the choice here.
+-    if (kind == LaunchKind::kSo) {
++    if (private_job) {
++        req->prikind = PrimaryLaunchKind::kFork;
++    } else if (kind == LaunchKind::kSo) {
+         SoLauncher launcher;
+         if (ResolveSoLauncher(req->path, launcher, nullptr)) {
+             req->prikind = launcher.primary;
+@@ -456,7 +459,7 @@ static pid_t StartChild(SpawnRequest* req, LaunchKind kind, std::string* why) {
+         ClearInheritedSignalMask();
+         ResetSignalDispositions();
+ 
+-        setpgid(0, 0);
++        if (!private_job) setpgid(0, 0);
+ 
+         if (!InstallInheritedFds(*req)) {
+             static const char msg[] = "[exec] inherited fd setup failed\n";
+@@ -492,7 +495,7 @@ static std::string ResolveAgainstCwd(const std::string& path, const std::string&
+     return cwd + "/" + path;
+ }
+ 
+-SpawnResult Spawn(SpawnRequest req) {
++SpawnResult Spawn(SpawnRequest req, bool private_job) {
+     SpawnResult res;
+     if (req.path.empty()) { res.error = "path is empty"; return res; }
+     req.path = ResolveAgainstCwd(req.path, req.cwd);
+@@ -502,7 +505,7 @@ SpawnResult Spawn(SpawnRequest req) {
+     res.kind = req.kind_hint == LaunchKind::kAuto ? ResolveKind(req.path) : req.kind_hint;
+ 
+     std::string start_error;
+-    const pid_t pid = StartChild(&req, res.kind, &start_error);
++    const pid_t pid = StartChild(&req, res.kind, &start_error, private_job);
+     if (pid < 0) {
+         res.error = start_error.empty() ? ("cannot start " + req.path) : start_error;
+         return res;
+@@ -727,6 +730,11 @@ void ExecServer::onTick() {
+     }
+ }
+ 
++void ExecServer::setPrivateLaunchers(std::vector<std::string> launchers) {
++    private_launchers_ = std::move(launchers);
++    private_launches_only_ = true;
++}
++
+ bool ExecServer::onPing(const Packet& req, Reply& reply) {
+     reply.body = req.body;
+     return true;
+@@ -896,7 +904,7 @@ bool ExecServer::onExecute(const Packet& req, Reply& reply) {
+     // search is only reached by the three calls whose names end in p, and the calls that
+     // name an absolute path -- the shell a terminal starts, for one -- never go near it.
+     // Logged after this, so what the log shows is what will be started.
+-    if (!self_path) file = UnderFakeRoot(file);
++    if (!self_path && !private_launches_only_) file = UnderFakeRoot(file);
+     // The remaining fields keep their defaults: sync_wait is true (a foreground
+     // command on a terminal always waits), and no process name is carried by the
+     // request yet.
+@@ -904,7 +912,7 @@ bool ExecServer::onExecute(const Packet& req, Reply& reply) {
+     std::string fd_map;
+     for (const InheritedFd& fd : sr.stdio_fds)
+         fd_map += " " + std::to_string(fd.source_fd) + "->" + std::to_string(fd.target_fd);
+-    Logger::GetInstance()->LogI(
++    if (!private_launches_only_) Logger::GetInstance()->LogI(
+         "[exec] file=%s cwd=%s flags=0x%x method=%d caller=%d argc=%u envc=%u fds=%zu%s",
+         file.c_str(), cwd.empty() ? "(inherit)" : cwd.c_str(),
+         flags, (int)sr.call_method, (int)sr.caller_pid, argc, envc, req.fds.size(),
+@@ -913,13 +921,13 @@ bool ExecServer::onExecute(const Packet& req, Reply& reply) {
+     for (uint32_t i = 0; i < argc; i++) {
+         std::string a;
+         if (!next("argv", a)) return false;
+-        Logger::GetInstance()->LogI("[exec]   argv[%u] = %s", i, a.c_str());
++        if (!private_launches_only_) Logger::GetInstance()->LogI("[exec]   argv[%u] = %s", i, a.c_str());
+         sr.argv.push_back(a);
+     }
+     for (uint32_t i = 0; i < envc; i++) {
+         std::string e;
+         if (!next("env", e)) return false;
+-        Logger::GetInstance()->LogI("[exec]   env[%u] = %s", i, e.c_str());
++        if (!private_launches_only_) Logger::GetInstance()->LogI("[exec]   env[%u] = %s", i, e.c_str());
+         sr.env.push_back(e);
+     }
+ 
+@@ -941,7 +949,7 @@ bool ExecServer::onExecute(const Packet& req, Reply& reply) {
+     }
+     if (!has_iec_root) {
+         sr.env.push_back(iec_root);
+-        Logger::GetInstance()->LogI("[exec]   env[] = %s (added)", iec_root.c_str());
++        if (!private_launches_only_) Logger::GetInstance()->LogI("[exec]   env[] = %s (added)", iec_root.c_str());
+     }
+     if (off != n)
+         Logger::GetInstance()->LogW("[exec] %zu trailing bytes ignored", n - off);
+@@ -963,7 +971,16 @@ bool ExecServer::onExecute(const Packet& req, Reply& reply) {
+     }
+     // 相对路径按调用者 cwd 归一化后再判定 launch kind（见 ResolveAgainstCwd）。
+     sr.path = ResolveAgainstCwd(sr.path, sr.cwd);
+-    sr.kind_hint = ResolveKind(sr.path);
++    if (private_launches_only_) {
++        if (std::find(private_launchers_.begin(), private_launchers_.end(), sr.path) == private_launchers_.end()) {
++            put32(reply.body, 0);
++            put32(reply.body, static_cast<uint32_t>(EACCES));
++            return true;
++        }
++        sr.kind_hint = LaunchKind::kSo;
++    } else {
++        sr.kind_hint = ResolveKind(sr.path);
++    }
+ 
+     // 不是 ELF、不是 launcher、也没有 shebang 的文本文件：execve(2) 会返回
+     // ENOEXEC，POSIX shell 收到后会改用 sh 重试（`./v.sh` 没有 shebang 也能跑）。
+@@ -979,7 +996,7 @@ bool ExecServer::onExecute(const Packet& req, Reply& reply) {
+     // the child, before it execs (see InstallInheritedFds). The pid goes back in
+     // the reply, and it is the whole point of the reply: the caller has no other
+     // way to name this child, and OP_WAIT is how it collects the exit status.
+-    SpawnResult res = Spawn(sr);
++    SpawnResult res = Spawn(sr, private_launches_only_);
+     if (res.pid < 0) {
+         Logger::GetInstance()->LogE(
+             "[exec] spawn failed: %s",
+diff --git a/exec/exec_server.h b/exec/exec_server.h
+index ed5847e..9b35245 100644
+--- a/exec/exec_server.h
++++ b/exec/exec_server.h
+@@ -15,8 +15,14 @@
+ class ExecServer : public SockServer {
+ public:
+     explicit ExecServer(const std::string& path);
++    // Call before starting the job-local service. The supervisor makes these
++    // signed launcher files immutable and keeps all children in its job group.
++    void setPrivateLaunchers(std::vector<std::string> launchers);
+ 
+ private:
++    std::vector<std::string> private_launchers_;
++    bool private_launches_only_ = false;
++
+     bool onPing(const Packet& req, Reply& reply);
+     bool onPong(const Packet& req, Reply& reply);
+     bool onExecute(const Packet& req, Reply& reply);

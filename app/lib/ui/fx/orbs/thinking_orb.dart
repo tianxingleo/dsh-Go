@@ -174,7 +174,10 @@ class _ThinkingOrbState extends State<ThinkingOrb> with SingleTickerProviderStat
       OrbTheme.auto => theme.brightness == Brightness.dark,
     };
     final box = widget.displaySize ?? widget.size.px;
+    final inline = widget.size == OrbSize.px20;
     final painting = CustomPaint(
+      // 工具行和思考提示里的小光球每帧都会变，提示引擎跳过光栅缓存。
+      willChange: inline && _clock.running,
       painter: _OrbPainter(
         clock: _clock,
         frame: _frame,
@@ -185,7 +188,7 @@ class _ThinkingOrbState extends State<ThinkingOrb> with SingleTickerProviderStat
       ),
     );
     // 聊天行的小光球在鸿蒙上随所在行一起重绘，避开单独合成的小图层。
-    final paintWithRow = defaultTargetPlatform.name == 'ohos' && widget.size == OrbSize.px20;
+    final paintWithRow = inline && defaultTargetPlatform.name == 'ohos';
     Widget orb = SizedBox.square(
       dimension: box,
       child: paintWithRow ? painting : RepaintBoundary(child: painting),

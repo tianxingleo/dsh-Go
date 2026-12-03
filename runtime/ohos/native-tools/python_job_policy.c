@@ -1,4 +1,6 @@
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
 #include "python_job_policy.h"
 #include <dlfcn.h>
 #include <errno.h>
@@ -42,7 +44,7 @@ static int RestrictFiles(int workspace, int scratch, int python, int libraries, 
     if (ruleset < 0) return -1;
     int failed = AddPath(ruleset, workspace, writable ? write : read)
         || (scratch >= 0 && AddPath(ruleset, scratch, write))
-        || AddPath(ruleset, python, read) || AddPath(ruleset, libraries, read)
+        || (python >= 0 && AddPath(ruleset, python, read)) || AddPath(ruleset, libraries, read)
         || syscall(SYS_landlock_restrict_self, ruleset, 0);
     int reason = errno;
     close(ruleset);
@@ -83,7 +85,7 @@ static int RestrictProcess(bool descendants)
         BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_clone, 0, 7),
         BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, args[0])),
         BPF_JUMP(BPF_JMP | BPF_JSET | BPF_K, forbidden_clone, 3, 0),
-        BPF_JUMP(BPF_JMP | BPF_JSET | BPF_K, CLONE_THREAD, 2, 0),
+        BPF_JUMP(BPF_JMP | BPF_JSET | BPF_K, CLONE_THREAD, 3, 0),
         BPF_STMT(BPF_ALU | BPF_AND | BPF_K, 0xff),
         BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, descendants ? SIGCHLD : UINT32_MAX, 1, 0),
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
@@ -102,6 +104,16 @@ static int RestrictProcess(bool descendants)
         REJECT_SYSCALL(connect, EPERM),
         REJECT_SYSCALL(setsid, EPERM),
         REJECT_SYSCALL(setpgid, EPERM),
+        REJECT_SYSCALL(setuid, EPERM),
+        REJECT_SYSCALL(setreuid, EPERM),
+        REJECT_SYSCALL(setresuid, EPERM),
+        REJECT_SYSCALL(setfsuid, EPERM),
+        REJECT_SYSCALL(setgid, EPERM),
+        REJECT_SYSCALL(setregid, EPERM),
+        REJECT_SYSCALL(setresgid, EPERM),
+        REJECT_SYSCALL(setfsgid, EPERM),
+        REJECT_SYSCALL(setgroups, EPERM),
+        REJECT_SYSCALL(capset, EPERM),
         REJECT_SYSCALL(io_uring_setup, EPERM),
         REJECT_SYSCALL(ptrace, EPERM),
         REJECT_SYSCALL(process_vm_readv, EPERM),
@@ -187,13 +199,20 @@ int DshRestrictNativeJob(int workspace, int scratch, const char *assets, const v
     free(library_directory);
     if (libraries < 0) return -1;
     int python = open(assets, flags | O_NOFOLLOW);
-    int failed = python < 0 || prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)
-        || RestrictFiles(workspace, scratch, python, libraries, writable) || RestrictProcess(descendants);
+    int failed = python < 0 || DshRestrictNativePaths(workspace, scratch, python, libraries, writable, descendants);
     int reason = errno;
     if (python >= 0) close(python);
     close(libraries);
     if (failed) errno = reason;
     return failed ? -1 : 0;
+}
+
+int DshRestrictNativePaths(int workspace, int scratch, int assets, int libraries,
+    bool writable, bool descendants)
+{
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)
+        || RestrictFiles(workspace, scratch, assets, libraries, writable)) return -1;
+    return RestrictProcess(descendants);
 }
 
 int DshRestrictPythonJob(int workspace, int scratch, const char *python_home, const void *library_symbol, bool writable)

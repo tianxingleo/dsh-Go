@@ -24,8 +24,7 @@ String chatErrorText(Object error, {required String action}) {
       'UPLOAD_LIMIT' => appL10n.stateRemoteUploadLimit,
       _ => engineErrorReason(error),
     },
-    // Uploads and exports go over HTTP: any other status means no engine.
-    DshHttpException() => engineErrorReason(error) ?? appL10n.commonEngineUnreachable,
+    DshHttpException(:final statusCode) => engineErrorReason(error) ?? appL10n.stateEngineHttpRejected(statusCode),
     _ => engineErrorReason(error),
   };
   return reason == null ? action : appL10n.stateActionReason(action, reason);

@@ -90,7 +90,7 @@ test('workspace snapshot rejects a file changed during transfer and respects can
   await assert.rejects(encode(fixture(), stop.signal), { name: 'AbortError' });
 });
 
-test('only complete new outputs can be published; existing data cannot be replaced or deleted', async () => {
+test('complete snapshots describe new paths, checked edits and reverse-order deletions', async () => {
   const original = new Map();
   const before = await encode(fixture(), undefined, original);
   const name = Buffer.from('数据/结果.txt');
@@ -103,10 +103,14 @@ test('only complete new outputs can be published; existing data cannot be replac
   assert.deepEqual(await read(change), [{ path: '数据/结果.txt', kind: 2, data: file }]);
   assert.deepEqual(await read(before), []);
   await assert.rejects(read(change.subarray(0, -1)), { code: 'ERR_OHOS_NATIVE_OUTPUT' });
-  await assert.rejects(read(Buffer.from('DSHWS1\n\0\0\0\0\0\0\0')), { code: 'ERR_OHOS_NATIVE_OUTPUT_REPLACE' });
+  assert.deepEqual(await read(Buffer.from('DSHWS1\n\0\0\0\0\0\0\0')), [
+    { path: '数据/输入.bin', before: original.get('数据/输入.bin') },
+    { path: '数据', before: original.get('数据') },
+  ]);
   const replaced = Buffer.from(before);
   replaced[replaced.length - 8] ^= 1;
-  await assert.rejects(read(replaced), { code: 'ERR_OHOS_NATIVE_OUTPUT_REPLACE' });
+  assert.deepEqual(await read(replaced), [{ path: '数据/输入.bin', kind: 3,
+    data: Buffer.from([0x00, 0xff, 0xfe, 0x0b]), before: original.get('数据/输入.bin') }]);
 });
 
 test('decoder cleans interrupted, duplicate and malformed imports', { skip: process.platform === 'win32' }, async t => {

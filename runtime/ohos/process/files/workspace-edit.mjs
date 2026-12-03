@@ -95,9 +95,7 @@ function workspaceOperationScope(target, policy, requestSignal, destination) {
       failed = true;
     }
 
-    async function probe(path = relative) {
-      await setImmediate();
-      if (!committed) checkAbort(signal);
+    function exactObservation(path) {
       let info;
       try { info = binding.statExact(handle, path); }
       catch (error) {
@@ -105,7 +103,25 @@ function workspaceOperationScope(target, policy, requestSignal, destination) {
         throw error;
       }
       if (info.type === 3) throw fail('ELOOP');
-      return { ...grantFileObservation(info, grant), mode: info.mode & 0o777 };
+      return { ...grantFileObservation(info, grant), mode: info.mode & 0o777, identity: `${info.dev}:${info.ino}` };
+    }
+
+    async function probe(path = relative) {
+      await setImmediate();
+      if (!committed) checkAbort(signal);
+      const info = exactObservation(path);
+      if (!info) return null;
+      const { identity, ...observation } = info;
+      return observation;
+    }
+
+    function requireOriginal(before, directoryMayHaveChanged = false) {
+      const now = exactObservation(relative);
+      const same = before.kind === 1 && directoryMayHaveChanged
+        ? now?.type === 'directory' && now.identity === before.identity
+        : now?.version === before.version;
+      if (!same) throw fail('ERR_WORKSPACE_CHANGED', '原生作业期间授权工作区内容发生变更');
+      return now;
     }
 
     // Private FileHandle shape for the existing bounded diff reader. Its stat
@@ -142,13 +158,14 @@ function workspaceOperationScope(target, policy, requestSignal, destination) {
       });
     }
 
-    async function remove() {
+    async function remove(before) {
       if (cleanupFailed) throw fail('ERR_WORKSPACE_DRAIN', 'workspace input close was not confirmed');
       await turn(signal);
+      if (before) requireOriginal(before, true);
       publicationAttempted = true;
-      // Single-file unlink only: never select AT_REMOVEDIR or recursive rm.
-      // A throw may occur after the native unlink, so keep the attempted fact.
-      try { binding.mutate(handle, 'remove', relative, false); }
+      // Native snapshots may retire empty directories after their children.
+      // Ordinary editing keeps the existing single-file unlink contract.
+      try { binding.mutate(handle, 'remove', relative, before?.kind === 1); }
       catch (error) {
         // These current ABI errors arise before successful unlink. In
         // particular, permission failures keep the original permission result.
@@ -210,7 +227,7 @@ function workspaceOperationScope(target, policy, requestSignal, destination) {
       return content;
     }
 
-    async function write(content, mode) {
+    async function write(content, mode, before) {
       await turn(signal);
       binding.beginEdit(handle, relative, mode);
       const bytes = Buffer.from(content, 'utf8');
@@ -224,6 +241,7 @@ function workspaceOperationScope(target, policy, requestSignal, destination) {
       }
       binding.closeEdit(handle);
       await turn(signal);
+      if (before) requireOriginal(before);
       publicationAttempted = true;
       // A normal return confirms rename. The bool concerns only directory removal.
       binding.publishEdit(handle);
@@ -334,7 +352,7 @@ function workspaceOperationScope(target, policy, requestSignal, destination) {
         destination: Object.freeze({ probe: () => probe(destinationRelative),
           openDiffInput: () => openDiffInput(destinationRelative), write: writeMove }),
         beginCommit() { checkAbort(signal); commitPhase = true; },
-      }) : Object.freeze({ probe, read, write, writeWhole, openDiffInput, remove,
+      }) : Object.freeze({ probe, read, write, writeWhole, openDiffInput, remove, requireOriginal,
         mkdir: async () => { await turn(signal); binding.mutate(handle, 'mkdir', relative); committed = true; } });
       result = await action(io);
     } catch (error) { recordFailure(error, 'workspace edit failed'); }

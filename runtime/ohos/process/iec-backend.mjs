@@ -5,6 +5,8 @@ import { pipeline } from 'node:stream/promises';
 const signals = Object.fromEntries(Object.entries(constants.signals).map(([name, number]) => [number, name]));
 const modes = new Set(['read-only', 'workspace-write']);
 const error = (code, message, cause) => Object.assign(new Error(message, { cause }), { code });
+const retirementErrors = new Set(['ERR_OHOS_IEC_STOP', 'ERR_OHOS_IEC_WAIT', 'ERR_OHOS_PYTHON_STOP',
+  'ERR_OHOS_PYTHON_WAIT', 'ERR_OHOS_PYTHON_REAP', 'ERR_WORKSPACE_DRAIN']);
 const deferred = () => {
   const result = Promise.withResolvers();
   result.promise.catch(() => {});
@@ -12,7 +14,7 @@ const deferred = () => {
 };
 
 export function iecCommandName(command) {
-  const name = /^(?:\/(?:usr\/)?bin\/)?([a-z][a-z0-9-]*)$/.exec(command)?.[1];
+  const name = /^(?:\/(?:usr\/|dsh-go\/ohos\/)?bin\/)?([a-z][a-z0-9-]*)$/.exec(command)?.[1];
   return name === 'iec' ? 'sh' : name;
 }
 
@@ -145,7 +147,7 @@ export function createIecBackend({ bridge, createCollector, createNetworkGrant, 
           handle.terminate();
         };
         try {
-          network = createNetworkGrant?.(policy);
+          network = createNetworkGrant?.(policy, spec.argv);
           session = await bridge.start({
             argv: spec.argv, cwd: spec.cwd, env: spec.env, policy,
             signal: admission.signal, network,
@@ -166,7 +168,7 @@ export function createIecBackend({ bridge, createCollector, createNetworkGrant, 
           let result;
           try { result = await session.done; }
           catch (cause) {
-            resourceErrors.add(cause);
+            if (retirementErrors.has(cause?.code) || cause?.workspaceEditCleanupFailed) resourceErrors.add(cause);
             for (const label of ['stdout', 'stderr']) session[label].destroy(cause);
             throw cause;
           }

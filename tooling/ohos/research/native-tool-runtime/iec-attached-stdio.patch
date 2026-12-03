@@ -1,0 +1,123 @@
+diff --git a/exec/exec_session.cpp b/exec/exec_session.cpp
+index f5f5067..f7f0c44 100644
+--- a/exec/exec_session.cpp
++++ b/exec/exec_session.cpp
+@@ -486,7 +486,7 @@ std::string Strerror(int err) {
+ /* Public API                                                          */
+ /* ------------------------------------------------------------------ */
+ 
+-int Start(const ExecOptions& options, ExecState* state, std::string* error) {
++static int StartImpl(const ExecOptions& options, const int* attached, ExecState* state, std::string* error) {
+     // Before any pipe can be written: see IgnoreSigPipe.
+     IgnoreSigPipe();
+ 
+@@ -535,12 +535,12 @@ int Start(const ExecOptions& options, ExecState* state, std::string* error) {
+         return -1;
+     };
+ 
+-    if (pipe(in_pipe) != 0 || pipe(out_pipe) != 0 || pipe(err_pipe) != 0)
++    if (!attached && (pipe(in_pipe) != 0 || pipe(out_pipe) != 0 || pipe(err_pipe) != 0))
+         return fail("pipe: " + Strerror(errno));
+ 
+     for (int fd : {in_pipe[0], in_pipe[1], out_pipe[0], out_pipe[1],
+                    err_pipe[0], err_pipe[1]})
+-        fcntl(fd, F_SETFD, FD_CLOEXEC);
++        if (fd >= 0) fcntl(fd, F_SETFD, FD_CLOEXEC);
+ 
+     // Where the program starts. The fake root's home is the useful default on a
+     // device; a build host (and a first boot before the home exists) has no such
+@@ -590,7 +590,7 @@ int Start(const ExecOptions& options, ExecState* state, std::string* error) {
+ 
+     sock_reply reply {};
+     const int rc = sock_call_fds(&client, OP_EXECUTE, body.data(),
+-                                 static_cast<uint32_t>(body.size()), child_fds, 3,
++                                 static_cast<uint32_t>(body.size()), attached ? attached : child_fds, 3,
+                                  &reply);
+     if (rc != 0) {
+         const std::string why = rc > 0
+@@ -635,9 +635,11 @@ int Start(const ExecOptions& options, ExecState* state, std::string* error) {
+     }
+ 
+     // From here on the child owns its ends; the parent keeps the other three.
+-    close(in_pipe[0]);
+-    close(out_pipe[1]);
+-    close(err_pipe[1]);
++    if (!attached) {
++        close(in_pipe[0]);
++        close(out_pipe[1]);
++        close(err_pipe[1]);
++    }
+     in_pipe[0] = out_pipe[1] = err_pipe[1] = -1;
+ 
+     auto session = std::make_shared<Session>();
+@@ -660,7 +662,9 @@ int Start(const ExecOptions& options, ExecState* state, std::string* error) {
+     // stdin becomes non-blocking before any caller can write to it: a Write that
+     // blocks a UI thread because the child is busy is not acceptable, and the
+     // partial-write answer is something the caller can act on.
+-    const int flags = fcntl(session->in_w, F_GETFL, 0);
++    session->out_eof = attached != nullptr;
++    session->err_eof = attached != nullptr;
++    const int flags = attached ? -1 : fcntl(session->in_w, F_GETFL, 0);
+     if (flags >= 0) fcntl(session->in_w, F_SETFL, flags | O_NONBLOCK);
+ 
+     {
+@@ -678,8 +682,10 @@ int Start(const ExecOptions& options, ExecState* state, std::string* error) {
+     else if (!options.keep_stdin_open)
+         CloseStdin(id);
+ 
+-    session->reader_out = std::thread(ReadLoop, session, out_fd, false);
+-    session->reader_err = std::thread(ReadLoop, session, err_fd, true);
++    if (!attached) {
++        session->reader_out = std::thread(ReadLoop, session, out_fd, false);
++        session->reader_err = std::thread(ReadLoop, session, err_fd, true);
++    }
+     session->waiter = std::thread(WaitLoop, session);
+     if (options.timeout_ms > 0)
+         session->watchdog = std::thread(WatchLoop, session, options.timeout_ms);
+@@ -689,8 +695,10 @@ int Start(const ExecOptions& options, ExecState* state, std::string* error) {
+     // joins here, because a reader may be waiting for a grandchild that still
+     // holds the pipe -- see ReadLoop.
+     if (session->feeder.joinable()) session->feeder.detach();
+-    session->reader_out.detach();
+-    session->reader_err.detach();
++    if (!attached) {
++        session->reader_out.detach();
++        session->reader_err.detach();
++    }
+     session->waiter.detach();
+     if (session->watchdog.joinable()) session->watchdog.detach();
+ 
+@@ -704,6 +712,18 @@ int Start(const ExecOptions& options, ExecState* state, std::string* error) {
+     return id;
+ }
+ 
++int Start(const ExecOptions& options, ExecState* state, std::string* error) {
++    return StartImpl(options, nullptr, state, error);
++}
++
++int StartAttached(const ExecOptions& options, const int (&stdio)[3], ExecState* state, std::string* error) {
++    if (options.keep_stdin_open || !options.stdin_data.empty() || options.timeout_ms || options.max_output_bytes) {
++        if (error) *error = "attached streams and deadlines are owned by the supervisor";
++        return -1;
++    }
++    return StartImpl(options, stdio, state, error);
++}
++
+ bool Poll(int id, size_t max_out, size_t max_err, ExecChunk* chunk,
+           ExecState* state) {
+     const std::shared_ptr<Session> session = Find(id);
+diff --git a/exec/exec_session.h b/exec/exec_session.h
+index 1845d04..6c56a9f 100644
+--- a/exec/exec_session.h
++++ b/exec/exec_session.h
+@@ -110,6 +110,10 @@ struct ExecChunk {
+ // what went wrong (the service's own refusal, or a transport failure).
+ int Start(const ExecOptions& options, ExecState* state, std::string* error);
+ 
++// Connect the command's stdio directly to the caller's borrowed descriptors.
++// The host drains the descriptors and terminates the job via its supervisor.
++int StartAttached(const ExecOptions& options, const int (&stdio)[3], ExecState* state, std::string* error);
++
+ // Consumes up to max_out / max_err bytes of output and reports the state.
+ // Returns false when the id is unknown (already released).
+ bool Poll(int id, size_t max_out, size_t max_err, ExecChunk* chunk,

@@ -114,6 +114,16 @@ export class LinuxControl {
     return (this.#enabled || this.#qemuPackaged && this.#backendChoice !== 'tinyemu' && this.#qemuProfile?.onDemand)
       && !this.#closing && !this.#failed && !this.#unknown && !this.#disablePromise && !this.#qemuTask;
   }
+  agentExecutionStatus() {
+    const qemu = this.#backendType === 'qemu' || (!this.#backendType && this.#qemuPackaged && this.#backendChoice !== 'tinyemu');
+    return {
+      backend: qemu ? 'QEMU ARM64' : 'The Linux VM',
+      routable: this.canRoute(),
+      ready: this.#backend?.state === 'opened' && !this.#backend.closed,
+      sharing: qemu ? this.#owner?.sharing ?? this.#qemuProfile?.shareWorkspace ?? null : null,
+      network: qemu ? this.#qemuProfile?.network : undefined,
+    };
+  }
   terminalAvailable() {
     return this.status().admission && this.#backend?.terminalAvailable === true;
   }

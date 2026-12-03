@@ -32,12 +32,12 @@ const bash = new Bash({
   defenseInDepth: false,
   customCommands: [
     defineCommand('rg', executeRg),
-    defineCommand('git', async (args, context) => {
+    ...(!nativeCommands.includes('git') ? [defineCommand('git', async (args, context) => {
       if (workspaceGrant) return unsupportedGrantCommand();
       const dispatcher = createHttpDispatcher({ proxyEnv: Object.fromEntries(context.env) });
       try { return await executeGit(args, { ...context, ownedGit: ownedGitClient.api, fetch: createFetch(dispatcher) }); }
       finally { await dispatcher.destroy(); }
-    }),
+    })] : []),
     ...(nodeAvailable ? [defineCommand('node', nodeCommand({ roots,
       workspaceRoots: [policy?.workspaceRoot ?? cwd], readOnly: policy?.mode === 'read-only' }))]
       : workspaceGrant ? [defineCommand('node', unsupportedGrantCommand)] : []),
