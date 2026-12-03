@@ -267,8 +267,11 @@ jobs:
           key: ${{ steps.pub.outputs.cache-primary-key }}
       # No icon tree shaking: oh-flutter's const_finder snapshot fails on its own Dart
       # with "Invalid SDK hash".
-      # dDartDefines is ENABLE_FLEX_OVERFLOW=false and DSH_OHOS_WITHOUT_LINUX=true
-      # in base64, comma-separated (this HAP ships no TinyEMU backend).
+      # The defines go through --dart-define, not -dDartDefines: -d splits on
+      # commas, so two base64 values become an "Improperly formatted define
+      # flag". Values stay base64 (assemble's low-level contract): they are
+      # ENABLE_FLEX_OVERFLOW=false and DSH_OHOS_WITHOUT_LINUX=true (this HAP
+      # ships no TinyEMU backend).
       - name: Compile to libapp.so
         working-directory: app
         run: |
@@ -277,7 +280,8 @@ jobs:
             -dBuildMode=release \
             -dTargetFile=lib/main.dart \
             -dTreeShakeIcons=false \
-            -dDartDefines=RU5BQkxFX0ZMRVhfT1ZFUkZMT1c9ZmFsc2U=,RFNIX09IT1NfV0lUSE9VVF9MSU5VWD10cnVl \
+            --dart-define=RU5BQkxFX0ZMRVhfT1ZFUkZMT1c9ZmFsc2U= \
+            --dart-define=RFNIX09IT1NfV0lUSE9VVF9MSU5VWD10cnVl \
             --output=build/ohos-aot \
             ohos_aot_bundle_release_ohos-arm64
       - name: Report the result
