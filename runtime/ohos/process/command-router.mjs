@@ -16,21 +16,22 @@ export class CommandRouter {
   closed = false;
   #disposePromise;
   constructor(config, { linux, nativePython, iec, executionStrategy = () => 'auto' } = {}) {
-    this.nativePython = nativePython;
     this.executionStrategy = executionStrategy;
     this.virtual = new VirtualSubprocessRuntime(config, { selectExternal: (argv, policy) => {
       if (virtualCommands.has(basename(argv[0]))) return;
       return this.select(argv, policy);
-    }, linux: policy => this.#forwarder(policy) });
+    }, linux: policy => this.#forwarder(policy), nativePython: () => this.nativePython });
     this.pluginNode = new VirtualSubprocessRuntime({ ...config, temporaryRoot: this.virtual.temporaryRoot }, { concurrent: true });
     this.iec = typeof iec === 'function' ? iec(this.virtual.temporaryRoot) : iec;
+    this.nativePython = typeof nativePython === 'function'
+      ? nativePython(this.virtual.temporaryRoot) : nativePython;
     this.linux = typeof linux === 'function'
       ? linux({ workspaceRoots: this.virtual.workspaceRoots, temporaryRoot: this.virtual.temporaryRoot }) : linux;
     this.capabilities = Object.freeze({ ...this.virtual.capabilities,
       linuxCommands: Object.freeze([...this.linux?.commands ?? []]),
       nativeCommands: Object.freeze([...(this.iec?.capabilities?.confinement?.length ? this.iec.commands : [])]),
       pluginProcesses: Object.freeze({ node: this.virtual.capabilities.nodeScripts !== 'none',
-        nativePython: !!nativePython, linux: !!this.linux }),
+        nativePython: !!this.nativePython, linux: !!this.linux }),
     });
   }
   get temporaryRoot() { return this.virtual.temporaryRoot; }
@@ -90,6 +91,10 @@ export class CommandRouter {
   async resolveExecutable(command, env, signal) {
     if (isNode(command)) return this.virtual.resolveExecutable('node', env, signal);
     if (virtualCommands.has(basename(command))) return this.virtual.resolveExecutable(command, env, signal);
+    if (this.nativePython?.capabilities?.confinement?.length && /^python3?$/.test(basename(command)) && pythonCommandName(command)) {
+      signal?.throwIfAborted();
+      return command;
+    }
     if ((this.executionStrategy() !== 'linux-first' || !this.linux?.isAvailable?.()) &&
         this.iec?.capabilities?.confinement?.length && this.iec.supports(command)) {
       signal?.throwIfAborted();

@@ -2386,6 +2386,14 @@
         }
       }
     },
+    "zzzzzzzzzzz-ohos-native-network-approval.diff": {
+      "0.2.2-rc.1": {
+        "node_modules/@deepseek-ai/dsh-tool-bash/lib/index.js": {
+          "after": "80590f8c10699491b745a40c6dab1c9710045d9cf38b9035eb0c441a953ef633",
+          "before": "165a6be735c9268d1918a7345f975e2b47c90f452457388dbeef48dceff9c8a7"
+        }
+      }
+    },
     "zzzzzzzzzzz-ohos-search-ignore-description.diff": {
       "0.2.2-rc.1": {
         "node_modules/@deepseek-ai/dsh-tool-fs-search/lib/index.js": {
@@ -3474,7 +3482,8 @@
       "ohos-mcp-start-close.diff",
       "ohos-jobs-active.diff",
       "ohos-piai-text-preabort.diff",
-      "ohos-inspector-unavailable.diff"
+      "ohos-inspector-unavailable.diff",
+      "zzzzzzzzzzz-ohos-native-network-approval.diff"
     ]
   }
 }

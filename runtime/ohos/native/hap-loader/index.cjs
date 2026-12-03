@@ -5,6 +5,7 @@ const path = require('node:path');
 const libraries = Object.freeze({
   flock: 'libdsh_flock.so',
   python: 'libdsh_python.so',
+  'native-process': 'libdsh_native_process.so',
   'workspace-grants': 'libdsh_workspace_grants.so',
   'image-codec': 'libdsh_image_codec.so',
   'require-builtin': 'libdsh_require_builtin.so',

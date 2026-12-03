@@ -18,7 +18,7 @@ function session() {
   };
 }
 
-function fixture(confinement = ['workspace-write'], concurrency = 1) {
+function fixture(confinement = ['workspace-write'], concurrency = 1, createNetworkGrant) {
   const jobs = [];
   const first = Promise.withResolvers();
   const bridge = {
@@ -32,7 +32,7 @@ function fixture(confinement = ['workspace-write'], concurrency = 1) {
     },
     async dispose() {},
   };
-  return { jobs, first: first.promise, backend: createIecBackend({ bridge, concurrency }) };
+  return { jobs, first: first.promise, backend: createIecBackend({ bridge, concurrency, createNetworkGrant }) };
 }
 
 const stdio = { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' };
@@ -57,12 +57,36 @@ test('an approved IEC shell gets binary input/output, two streams and an actual 
   assert.deepEqual(jobs[0].spec.argv, ['sh', '-c', 'test -f input | wc -l']);
   assert.deepEqual(jobs[0].spec.env, { LANG: 'C.UTF-8' });
   assert.equal(jobs[0].spec.policy.mode, 'workspace-write');
+  assert.equal(jobs[0].spec.network, undefined);
   job.complete({ exitCode: 7 });
   job.stdout.end(bytes);
   job.stderr.end('error tail');
   assert.deepEqual(await handle.done, { exitCode: 7, signal: null });
   assert.deepEqual(await stdout, bytes);
   assert.equal((await stderr).toString(), 'error tail');
+});
+
+test('the owner may grant one job a network capability that is revoked as soon as it is cancelled', async () => {
+  const revocation = new AbortController();
+  const grant = { close() { revocation.abort(); } };
+  const policy = { mode: 'workspace-write' };
+  const { jobs, backend } = fixture(undefined, 1, approved => {
+    assert.equal(approved, policy);
+    return grant;
+  });
+  const argv = backend.prepare(['curl'], policy);
+  const handle = backend.spawn(spec(argv, '/tmp'));
+  await handle.started;
+  assert.equal(jobs[0].spec.network, grant);
+  assert.equal(revocation.signal.aborted, false);
+  handle.terminate();
+  assert.equal(revocation.signal.aborted, true);
+  const { job } = jobs[0];
+  job.stdout.end();
+  job.stderr.end();
+  job.complete({ signal: 15 });
+  assert.deepEqual(await handle.done, { exitCode: null, signal: 'SIGTERM' });
+  await backend.dispose();
 });
 
 test('native Python needs verified confinement and consumes only the original grant', async t => {

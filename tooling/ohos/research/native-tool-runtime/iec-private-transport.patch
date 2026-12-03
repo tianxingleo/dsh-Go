@@ -1,0 +1,152 @@
+diff --git a/common/sock_client.c b/common/sock_client.c
+index 3be963a..af3a771 100644
+--- a/common/sock_client.c
++++ b/common/sock_client.c
+@@ -1,8 +1,10 @@
+ // common/sock_client.c
+ #include "sock_client.h"
++#include "constant.h"
+ 
+ #include <arpa/inet.h>
+ #include <errno.h>
++#include <limits.h>
+ #include <stdlib.h>
+ #include <string.h>
+ #include <sys/socket.h>
+@@ -99,7 +101,42 @@ int sock_reply_take_fd(sock_reply *r, int i) {
+     return fd;
+ }
+ 
++static ssize_t send_first_with_fds(int fd, const void *data, size_t len,
++                                   const int *fds, int nfds);
++
++/* Each RPC has its own stream pair. The job shares only a rendezvous channel
++ * with its local exec service and never opens a named Unix socket. */
++static int connect_inherited(sock_client *c, const char *channel) {
++    char *end;
++    errno = 0;
++    long fd = strtol(channel, &end, 10);
++    if (errno || end == channel || *end || fd <= STDERR_FILENO || fd > INT_MAX) {
++        errno = EINVAL;
++        return -1;
++    }
++
++    int endpoints[2];
++    if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, endpoints) < 0)
++        return -1;
++    ssize_t sent = send_first_with_fds((int)fd, "D", 1, &endpoints[1], 1);
++    int cause = errno;
++    close(endpoints[1]);
++    if (sent != 1) {
++        close(endpoints[0]);
++        errno = sent < 0 ? cause : EIO;
++        return -1;
++    }
++    c->version = SOCK_VERSION;
++    c->fd = endpoints[0];
++    return 0;
++}
++
+ int sock_connect(sock_client *c, const char *path) {
++    const char *channel = getenv("DSH_IEC_EXEC_CHANNEL");
++    if (channel && strcmp(path, EXEC_SOCK_PATH) == 0) {
++        c->fd = -1;
++        return connect_inherited(c, channel);
++    }
+     struct sockaddr_un addr;
+     memset(&addr, 0, sizeof addr);
+     addr.sun_family = AF_UNIX;
+diff --git a/common/sock_server.cpp b/common/sock_server.cpp
+index ade434b..d35507f 100644
+--- a/common/sock_server.cpp
++++ b/common/sock_server.cpp
+@@ -186,6 +186,20 @@ void SockServer::start() {
+     Logger::GetInstance()->LogI("[server] listening on %s", path_.c_str());
+ }
+ 
++void SockServer::startPrivate(int fd) {
++    sockaddr_storage address{};
++    socklen_t size = sizeof(address);
++    int type;
++    socklen_t type_size = sizeof(type);
++    if (listen_fd_ >= 0 || getpeername(fd, reinterpret_cast<sockaddr*>(&address), &size) < 0 ||
++        address.ss_family != AF_UNIX ||
++        getsockopt(fd, SOL_SOCKET, SO_TYPE, &type, &type_size) < 0 || type != SOCK_SEQPACKET) {
++        throw std::runtime_error("invalid private IEC rendezvous channel");
++    }
++    listen_fd_ = fd;
++    private_channel_ = true;
++}
++
+ void SockServer::run() {
+     static constexpr size_t kMaxClients = 64;
+ 
+@@ -215,7 +229,31 @@ void SockServer::run() {
+             int fd = fds[i].fd;
+ 
+             if (fd == listen_fd_) {
+-                int c = accept4(listen_fd_, nullptr, nullptr, SOCK_CLOEXEC);
++                int c = -1;
++                if (private_channel_) {
++                    if (!(revents & POLLIN)) { stop(); break; }
++                    char message[2];
++                    std::vector<int> received;
++                    ssize_t read = recvWithFds(fd, message, sizeof(message), received);
++                    if (read == 1 && message[0] == 'D' && received.size() == 1) {
++                        sockaddr_storage from{};
++                        socklen_t size = sizeof(from);
++                        int type;
++                        socklen_t type_size = sizeof(type);
++                        int candidate = received.front();
++                        if (getpeername(candidate, reinterpret_cast<sockaddr*>(&from), &size) == 0 &&
++                            from.ss_family == AF_UNIX &&
++                            getsockopt(candidate, SOL_SOCKET, SO_TYPE, &type, &type_size) == 0 &&
++                            type == SOCK_STREAM) {
++                            c = candidate;
++                            received.clear();
++                        }
++                    }
++                    closeFds(received);
++                    if (c < 0) continue;
++                } else {
++                    c = accept4(listen_fd_, nullptr, nullptr, SOCK_CLOEXEC);
++                }
+                 if (c < 0) {
+                     // A failed accept leaves the connection pending, so poll reports it
+                     // again right away and the loop would spin at 100% CPU (EMFILE is the
+diff --git a/common/sock_server.h b/common/sock_server.h
+index 2999468..5af10ac 100644
+--- a/common/sock_server.h
++++ b/common/sock_server.h
+@@ -82,6 +82,10 @@ public:
+     // Create the socket and start listening
+     void start();
+ 
++    // Admit job-local RPC endpoints over an inherited Unix sequenced-packet channel.
++    // Takes ownership of fd on success. No named socket is created.
++    void startPrivate(int fd);
++
+     // Single-threaded poll event loop, until stop()
+     void run();
+ 
+@@ -153,6 +157,7 @@ private:
+ 
+     std::string path_;
+     int listen_fd_ = -1;
++    bool private_channel_ = false;
+     bool bound_ = false;   // whether bind succeeded (decides whether to remove the socket file on destruction)
+     // Read and written by the signal handler, so use sig_atomic_t rather than std::atomic
+     volatile sig_atomic_t running_ = 1;
+diff --git a/exec/shim.c b/exec/shim.c
+index 2aed841..54d83c1 100644
+--- a/exec/shim.c
++++ b/exec/shim.c
+@@ -349,7 +349,7 @@ __attribute__((noreturn)) static void become_stand_in(uint32_t remote_pid) {
+     _exit(EXEC_STATUS_LOST);
+ }
+ 
+-static const char *const g_kept[] = { "LD_PRELOAD", "PATH" };
++static const char *const g_kept[] = { "LD_PRELOAD", "PATH", "DSH_IEC_EXEC_CHANNEL" };
+ #define KEPT_COUNT ((int)(sizeof g_kept / sizeof g_kept[0]))
+ 
+ /* Whether the environment names the variable. The '=' is part of the match, so

@@ -2,6 +2,7 @@
 """Build the HAP's native set beside a built libnode, then audit it as a whole. No device claim."""
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -13,6 +14,33 @@ import sys
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 ADDON_ENTRY_POINTS = {'napi_register_module_v1', 'node_api_module_get_api_version_v1'}
+MUSL_UNWINDER = 'libgcc_s.so.1'
+PACKAGED_UNWINDER = 'libdsh_py_dep_' + hashlib.sha256(MUSL_UNWINDER.encode()).hexdigest()[:20] + '.so'
+UNWINDER_SYMBOLS = {
+    '__frame_state_for', '__register_frame_table', '__deregister_frame', '__register_frame',
+    '__register_frame_info_table', '__register_frame_info', '__deregister_frame_info',
+}
+
+
+def private_unwind_versions(header, library, unwinder):
+    # GCC uses a historical tag on a few symbols provided by musl's own
+    # libgcc. System libraries must never be the provider of that tag.
+    provider = None
+    for row in header.splitlines():
+        match = re.search(r'\bFile: (\S+)\s+Cnt:', row)
+        if match:
+            provider = match[1]
+        if 'Name: GLIBC_' in row:
+            owner = library if 'Rev:' in row else provider
+            if owner != unwinder or not re.search(r'Name: GLIBC_2\.0(?:\s|$)', row):
+                return False
+        if '@GLIBC_' in row:
+            symbol, version = row.split()[-1].split('@', 1)
+            if (version.lstrip('@') != 'GLIBC_2.0'
+                    or (symbol not in UNWINDER_SYMBOLS and not (library == unwinder and symbol == 'GLIBC_2.0'))
+                    or (' UND ' not in row and library != unwinder)):
+                return False
+    return True
 
 
 def plain_api(name):
@@ -47,7 +75,7 @@ class Elf:
             (self.strong if kind == 'U' else self.weak if kind in 'wv' and len(line.split()) == 2 else self.defined).add(name)
 
 
-def audit(libraries, sdk):
+def audit(libraries, sdk, *, native_python=False):
     tools, sysroot = sdk / 'llvm/bin', sdk / 'sysroot/usr/lib/aarch64-linux-ohos'
     elves = {path.name: Elf(path, tools) for path in sorted(libraries.glob('*.so'))}
     platform = {}
@@ -64,7 +92,11 @@ def audit(libraries, sdk):
         if elf.runpath:
             problems.append(f'{name} carries a RUNPATH')
         glibc = sorted(symbol for symbol in elf.strong | elf.weak | elf.defined if '@GLIBC_' in symbol)
-        if glibc:
+        verified_unwinder = glibc and native_python and PACKAGED_UNWINDER in elves and name.startswith('libdsh_py_')
+        if verified_unwinder:
+            versions = subprocess.check_output([str(tools / 'llvm-readelf'), '-V', '--dyn-syms', '--wide', str(elf.path)], text=True)
+            verified_unwinder = private_unwind_versions(versions, name, PACKAGED_UNWINDER)
+        if glibc and not verified_unwinder:
             problems.append(f'{name} has {len(glibc)} glibc-versioned symbols, e.g. {glibc[:3]}')
         closure, pending = {}, list(elf.needed)
         while pending:
@@ -125,6 +157,8 @@ def main():
     parser.add_argument('--output', required=True, type=Path, help='Fresh arm64-v8a directory')
     parser.add_argument('--tinyemu-source', type=Path, help='Optional fixed TinyEMU archive; builds signed Linux backend into this HAP set')
     parser.add_argument('--workspace-grants', action='store_true', help='Build the optional native directory-lease Node consumer')
+    parser.add_argument('--native-python-process', action='store_true',
+                        help='Build the isolated Python parent binding against the embedded Node ABI')
     parser.add_argument('--sqlite-amalgamation', type=Path,
                         help="Pinned SQLite amalgamation zip; builds the OH libsqlite3.so the AOT's sqlite3 asset needs")
     parser.add_argument('--sqlite3-package', type=Path, help='With --sqlite-amalgamation: the locked Dart sqlite3 package')
@@ -162,6 +196,18 @@ def main():
                         f'--ld-flag=-L{runtimes / "lib"}', f'--ld-flag=--ld-path={sdk / "llvm/bin/ld.lld"}',
                         '--output', str(work / 'workspace-grants')], check=True)
         shutil.copyfile(work / 'workspace-grants/libdsh_workspace_grants.so', output / 'libdsh_workspace_grants.so')
+    if args.native_python_process:
+        native_tools = ROOT / 'runtime/ohos/native-tools'
+        binding = output / 'libdsh_native_process.so'
+        subprocess.run([
+            str(sdk / 'llvm/bin/clang'), '--target=aarch64-linux-ohos', f'--sysroot={sdk / "sysroot"}',
+            '-std=c11', '-Wall', '-Wextra', '-Werror', '-O2', '-fPIC', '-fvisibility=hidden',
+            '-shared', '-DNAPI_VERSION=8', '-include', str(rename), '-I', str(headers),
+            str(native_tools / 'python_ncp_binding.c'), str(native_tools / 'python_ncp_launch.c'),
+            '-L', str(output), '-lnode', '-lchild_process',
+            '-Wl,-z,defs', f'-Wl,-soname,{binding.name}', '-o', str(binding),
+        ], check=True)
+        subprocess.run([str(strip), '--strip-unneeded', str(binding)], check=True)
     subprocess.run(['cmake', '-S', str(ROOT / 'app/ohos/entry/src/main/cpp'), '-B', str(work / 'host'), '-G', 'Ninja',
                     f'-DCMAKE_TOOLCHAIN_FILE={sdk / "build/cmake/ohos.toolchain.cmake"}', '-DOHOS_ARCH=arm64-v8a',
                     '-DCMAKE_BUILD_TYPE=Release', f'-DDSH_NODE_LIBRARY_DIR={output}', f'-DDSH_NODE_HEADERS={headers}',

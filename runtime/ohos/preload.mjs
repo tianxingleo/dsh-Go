@@ -8,6 +8,8 @@ await import('./process/files/workspace-paths.mjs');
 await import('./process/files/workspace-edit.mjs');
 await import('./linux/host-paths.mjs');
 await import('./net/dsh-preload.mjs');
+const { installNativePythonOwner } = await import('./process/python-native-owner.mjs');
+await installNativePythonOwner();
 await import('./publication/preload.mjs');
 await import('./image/preload.mjs');
 await import('./plugins/preload.mjs');

@@ -77,7 +77,7 @@ def load_native_payloads():
     return module
 
 
-def audit_library_inputs(hap, zipped, native, aot):
+def audit_library_inputs(hap, zipped, native, aot, python_bundle=None):
     """Check the packaged library set and input bytes before any SDK tool runs."""
     problems, entries = [], {info.filename: info for info in zipped.infolist()}
     # Optional libraries are admitted only by explicit native inputs.
@@ -90,12 +90,26 @@ def audit_library_inputs(hap, zipped, native, aot):
     asset_sources, found = native_assets.plan(aot, native)
     problems += [f'AOT native assets: {item}' for item in found]
     expected_libs = LIBS | optional | set(asset_sources)
+    python_inputs = {}
+    if python_bundle:
+        spec = importlib.util.spec_from_file_location(
+            'native_python_bundle', ROOT / 'runtime/ohos/package/native-python-bundle.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        python_bundle = python_bundle.resolve()
+        _, libraries, _ = module.load_stage(python_bundle)
+        python_inputs = {Path(row['path']).name: python_bundle / row['path'] for row in libraries}
+        python_inputs[module.HOST] = native / module.HOST
+        if module.GRANTS not in optional:
+            problems.append('Native Python requires the authorized workspace binding')
+        expected_libs |= set(python_inputs)
     libs = {name[len(LIB_DIR):] for name in entries if name.startswith(LIB_DIR)}
     if libs != expected_libs:
         problems.append(f'libs: missing {sorted(expected_libs - libs)}, extra {sorted(libs - expected_libs)}')
     inputs = {name: native / name for name in ('libnode.so', 'libdsh_flock.so', 'libdsh_require_builtin.so')}
     inputs.update({name: native / name for name in optional})
     inputs.update(asset_sources)
+    inputs.update(python_inputs)
     inputs['libapp.so'] = aot / 'arm64-v8a/app.so'
     table = {}
     with hap.open('rb') as raw:
@@ -125,6 +139,7 @@ def main():
     parser.add_argument('--runtime', required=True, type=Path)
     parser.add_argument('--node-headers', required=True, type=Path)
     parser.add_argument('--report', required=True, type=Path)
+    parser.add_argument('--native-python-bundle', type=Path)
     args = parser.parse_args()
     problems, report = [], {'hap': str(args.hap), 'bytes': args.hap.stat().st_size,
                             'sha256': sha256(args.hap.read_bytes())}
@@ -135,7 +150,8 @@ def main():
     read = zipped.read
     report['entries'] = len(entries)
 
-    libs, supplied, table, input_problems = audit_library_inputs(args.hap, zipped, args.native, args.aot)
+    libs, supplied, table, input_problems = audit_library_inputs(
+        args.hap, zipped, args.native, args.aot, args.native_python_bundle)
     problems += input_problems
     report['libs'] = table
 
@@ -151,10 +167,10 @@ def main():
         node_side.mkdir()
         for name in libs - OUTSIDE_NODE:
             shutil.copy(out / name, node_side / name)
-        found, detail = audit(node_side, args.sdk / 'native')
+        found, detail = audit(node_side, args.sdk / 'native', native_python=args.native_python_bundle is not None)
         problems += [f'native set: {item}' for item in found]
         report['nativeSetAudit'] = {'problems': found, **detail}
-        found, detail = audit(out, args.sdk / 'native')
+        found, detail = audit(out, args.sdk / 'native', native_python=args.native_python_bundle is not None)
         expected = [f'{name} imports plain N-API, which only libdsh_host.so may do' for name in OUTSIDE_NODE]
         problems += [f'whole directory: {item}' for item in found if item not in expected]
         report['wholeDirectoryAudit'] = {'problems': found, 'expected': sorted(set(found) & set(expected)), **detail}

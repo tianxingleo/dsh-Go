@@ -194,7 +194,7 @@ export class LinuxControl {
       runPrivateGuest: ['requestId', 'argv', 'cwd', 'env', 'stdin'], shutdown: [], discardRetained: [],
       configureQemu: ['profile'], resizeQemuUser: ['sizeGiB'], qemuFile: ['transfer', 'operation', 'initrd'],
       updateQemuPackages: [],
-recover: [], backup: [], refreshVault: [], restoreBackup: ['backupId'], exportBackup: ['backupId'],
+      recover: [], backup: [], refreshVault: [], restoreBackup: ['backupId'], exportBackup: ['backupId'],
       setResources: ['memoryMiB', 'diskMiB'], importPackage: ['name', 'sha256'], removePackage: ['name'], applyPackages: [] };
 
     if (!Object.hasOwn(fields, body.action) || Object.keys(body).some(key => !['v', 'instanceId', 'attemptId', 'action', ...fields[body.action]].includes(key))) {
@@ -384,6 +384,7 @@ recover: [], backup: [], refreshVault: [], restoreBackup: ['backupId'], exportBa
     try {
       const onProgress = event => this.#progressEvent(event);
       let result;
+      this.#packageMount = undefined;
       if (this.#backendType === 'qemu') {
         const { QemuInstallationOwner } = await import('./qemu/owner.mjs');
         signal.throwIfAborted();
@@ -412,15 +413,6 @@ recover: [], backup: [], refreshVault: [], restoreBackup: ['backupId'], exportBa
         try { manifest = await module.loadLinuxInstallationManifest({ assetsDirectory: this.#assets }); }
         catch (cause) { throw Object.assign(fail('ERR_OHOS_LINUX_ASSETS_UNAVAILABLE', 'Signed Linux assets are unavailable'), { cause }); }
         signal.throwIfAborted();
-        this.#owner = module.createLinuxInstallationOwner({ ...this.#paths, manifest, exports: this.#exports, onProgress });
-        result = await this.#owner.install({ signal });
-      }
-       if (!result) {
-        const module = await this.#loadModule(); signal.throwIfAborted();
-        let manifest;
-        try { manifest = await module.loadLinuxInstallationManifest({ assetsDirectory: this.#assets }); }
-        catch (cause) { throw Object.assign(fail('ERR_OHOS_LINUX_ASSETS_UNAVAILABLE', 'Signed Linux assets are unavailable'), { cause }); }
-        signal.throwIfAborted();
         const vault = this.#paths.vault;
         this.#packageMount = undefined;
         if (vault && this.#exports.length < 4) {
@@ -431,7 +423,7 @@ recover: [], backup: [], refreshVault: [], restoreBackup: ['backupId'], exportBa
         this.#owner = module.createLinuxInstallationOwner({ ...this.#paths, ...this.#vmOptions, ...recovery, manifest, exports,
           compatible: vault ? compatibleLinuxAssets(manifest) : [], persistentCache: vault && join(vault, 'base'),
           onProgress });
-          result = await this.#owner.install({ signal });
+        result = await this.#owner.install({ signal });
       }
       this.#backend = result.backend; signal.throwIfAborted();
       if (this.#backend.state !== 'opened' || this.#backend.closed) throw fail('ERR_OHOS_LINUX_UNKNOWN', 'Guest opening did not remain valid');

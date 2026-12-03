@@ -21,10 +21,11 @@ export function iecCommandName(command) {
  * The bridge owns job admission and killing/reaping the process tree. It takes
  * only the authorized job policy and the job's requested environment, never
  * an inherited host environment. The bridge enforces workspace and environment
- * restrictions before starting. An aborted admission returns an admitted session
+ * restrictions before starting. An optional network grant is created from the
+ * owner's admission policy and closed with the job. An aborted admission returns an admitted session
  * to the owner or reaps it before rejecting.
  */
-export function createIecBackend({ bridge, createCollector, concurrency = 2 }) {
+export function createIecBackend({ bridge, createCollector, createNetworkGrant, concurrency = 2 }) {
   if (bridge?.contract !== 'dsh-iec-1' || !Number.isSafeInteger(concurrency) || concurrency < 1) {
     throw new TypeError('Invalid IEC provider');
   }
@@ -34,6 +35,7 @@ export function createIecBackend({ bridge, createCollector, concurrency = 2 }) {
   const prepared = new WeakMap();
   const live = new Set(), queue = [], running = new Set(), resourceErrors = new Set();
   const supports = command => names.has(iecCommandName(command));
+  const accepts = (policy, argv) => confinement.includes(policy?.mode) && (bridge.accepts?.(policy, argv) ?? true);
   let closed = false, disposal;
 
   const admit = () => {
@@ -49,14 +51,13 @@ export function createIecBackend({ bridge, createCollector, concurrency = 2 }) {
     commands,
     capabilities: Object.freeze({ confinement, stdin: 'stream', pty: false, requiresPolicy: true }),
     supports,
-    accepts: (policy, argv) => confinement.includes(policy?.mode) && (bridge.accepts?.(policy, argv) ?? true),
+    accepts,
 
     prepare(argv, policy, signal) {
       signal?.throwIfAborted();
       if (closed) throw error('ERR_OHOS_PROCESS_CLOSED', 'IEC 命令服务已关闭');
-      if (!confinement.includes(policy?.mode)) throw error('ERR_OHOS_BACKEND_CONFINEMENT', 'IEC 未提供本次作业需要的隔离');
+      if (!accepts(policy, argv)) throw error('ERR_OHOS_BACKEND_CONFINEMENT', 'IEC 未提供本次作业需要的隔离');
       if (!supports(argv[0])) throw error('ERR_OHOS_IEC_COMMAND', 'IEC 命令不可用');
-      if (bridge.accepts?.(policy, argv) === false) throw error('ERR_OHOS_BACKEND_CONFINEMENT', 'IEC 无法满足命令的隔离要求');
       const preparedArgv = Object.freeze([iecCommandName(argv[0]), ...argv.slice(1)]);
       prepared.set(preparedArgv, policy);
       return preparedArgv;
@@ -84,11 +85,12 @@ export function createIecBackend({ bridge, createCollector, concurrency = 2 }) {
         if (mode === 'pipe') output[label] = new PassThrough();
         else if (mode !== 'inherit') collected[label] = createCollector(mode, label);
       }
-      let session, stopped, settled = false, timer, streamError;
+      let session, network, stopped, settled = false, timer, streamError;
 
       function finish(outcome, cause) {
         settled = true;
         clearTimeout(timer);
+        network?.close();
         spec.signal?.removeEventListener('abort', abort);
         input?.destroy();
         for (const stream of Object.values(output)) stream.end();
@@ -118,6 +120,7 @@ export function createIecBackend({ bridge, createCollector, concurrency = 2 }) {
         terminate(signal) {
           if (settled || stopped) return;
           stopped = signal === 'SIGKILL' ? signal : 'SIGTERM';
+          network?.close();
           const index = queue.indexOf(task);
           if (index >= 0) {
             queue.splice(index, 1);
@@ -142,9 +145,10 @@ export function createIecBackend({ bridge, createCollector, concurrency = 2 }) {
           handle.terminate();
         };
         try {
+          network = createNetworkGrant?.(policy);
           session = await bridge.start({
             argv: spec.argv, cwd: spec.cwd, env: spec.env, policy,
-            signal: admission.signal,
+            signal: admission.signal, network,
           });
           if (stopped) terminateSession();
           started.resolve();

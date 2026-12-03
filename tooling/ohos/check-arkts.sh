@@ -72,6 +72,7 @@ AOT=""
 NATIVE=""
 RUNTIME=""
 NODE_HEADERS=""
+NATIVE_PYTHON=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --sdk) SDK="${2:?--sdk needs a directory}"; shift 2 ;;
@@ -88,6 +89,9 @@ while [ $# -gt 0 ]; do
     --native) NATIVE="${2:?--native needs a directory}"; shift 2 ;;
     --runtime) RUNTIME="${2:?--runtime needs a zip}"; shift 2 ;;
     --node-headers) NODE_HEADERS="${2:?--node-headers needs a directory}"; shift 2 ;;
+    --native-python-bundle)
+      bundle="${2:?--native-python-bundle needs a directory}"
+      NATIVE_PYTHON=(--native-python-bundle "$(cd "$bundle" && pwd)"); shift 2 ;;
     *) die "unknown option: $1" ;;
   esac
 done
@@ -118,6 +122,17 @@ if [ "$FULL" = 1 ]; then
   NODE_HEADERS="$(cd "${NODE_HEADERS:?--full needs --node-headers}" && pwd)" || die "no such --node-headers dir"
   [ -f "${RUNTIME:?--full needs --runtime}" ] || die "no such --runtime zip"
   RUNTIME="$(cd "$(dirname "$RUNTIME")" && pwd)/$(basename "$RUNTIME")"
+  PYTHON_INPUTS="$REPO/runtime/ohos/package/native-python-bundle.py"
+  PYTHON_NAMES=()
+  if [ "${#NATIVE_PYTHON[@]}" != 0 ]; then
+    python_libraries="$(python3 -I -B "$PYTHON_INPUTS" --runtime "$RUNTIME" --bundle "${NATIVE_PYTHON[1]}")"
+    for name in libdsh_native_process.so libdsh_workspace_grants.so; do
+      [ -f "$NATIVE/$name" ] || die "$NATIVE/$name is missing"
+    done
+    while IFS= read -r library; do PYTHON_NAMES+=("$library"); done <<< "$python_libraries"
+  else
+    python3 -I -B "$PYTHON_INPUTS" --runtime "$RUNTIME"
+  fi
   for file in "$AOT/arm64-v8a/app.so" "$AOT/flutter_assets/AssetManifest.bin" "$NATIVE/libnode.so" \
       "$NATIVE/libdsh_flock.so" "$NATIVE/libdsh_require_builtin.so" "$NODE_HEADERS/node_api.h"; do
     [ -f "$file" ] || die "$file is missing"
@@ -380,6 +395,12 @@ if [ "$FULL" = 1 ]; then
   while IFS= read -r optional; do
     if [ -n "$optional" ]; then cp "$NATIVE/$optional" "$LIBS/"; fi
   done <<< "$OPTIONAL_LIBS"
+  if [ "${#NATIVE_PYTHON[@]}" != 0 ]; then
+    cp "$NATIVE/libdsh_native_process.so" "$LIBS/"
+    for library in "${PYTHON_NAMES[@]}"; do
+      cp "${NATIVE_PYTHON[1]}/arm64-v8a/$library" "$LIBS/"
+    done
+  fi
   # The transport contains exactly one Stored asset; never expand its members.
   python3 -I - "$RUNTIME" "$RAWFILE" <<'PY_RUNTIME_ARCHIVE'
 import pathlib, sys, zipfile
@@ -616,7 +637,7 @@ PY
 
 if [ "$FULL" = 1 ] && [ -f "$HAP" ]; then
   python3 -I -B "$REPO/tooling/ohos/audit-hap.py" --hap "$HAP" --sdk "$SDK" --aot "$AOT" --native "$NATIVE" \
-    --runtime "$RUNTIME" --node-headers "$NODE_HEADERS" --report "$RUN_ROOT/hap-audit.json" || status=1
+    --runtime "$RUNTIME" --node-headers "$NODE_HEADERS" --report "$RUN_ROOT/hap-audit.json" "${NATIVE_PYTHON[@]}" || status=1
 fi
 # Stable paths remain convenience copies; the unique run directory is authoritative.
 for file in hvigor.log diagnostics.txt build-identity.json diagnostic-source-paths.json hms-stubs.json hap-audit.json; do

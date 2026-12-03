@@ -1,0 +1,47 @@
+diff --git a/node_modules/@deepseek-ai/dsh-tool-bash/lib/index.js b/node_modules/@deepseek-ai/dsh-tool-bash/lib/index.js
+--- a/node_modules/@deepseek-ai/dsh-tool-bash/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-tool-bash/lib/index.js
+@@ -386,6 +386,7 @@
+ 	* registers its process as a job at its start; without one the tool is
+ 	* foreground-only and the executor's deadline kills the command.
+ 	*/
++	const nativeNetworkApproval = globalThis[Symbol.for("dsh.go.ohos.native-network-approval")];
+ 	const bashTool = (jobs) => {
+ 		const background = jobs !== void 0;
+ 		const promote = background && promoteOnTimeout;
+@@ -518,6 +519,11 @@
+ 					type: "boolean",
+ 					description: "Run in the background and return a job id immediately (collect with job_output, stop with job_kill). No timeout applies."
+ 				} } : {},
++				...nativeNetworkApproval ? { network_origins: {
++					type: "array",
++					items: { type: "string" },
++					description: "Exact HTTPS origins required by this isolated native job. This asks for explicit per-call approval and keeps the current file policy."
++				} } : {},
+ 				...escalationModes.length > 0 ? {
+ 					sandbox_permissions: {
+ 						type: "string",
+@@ -663,6 +669,14 @@
+ 					...standingPolicy,
+ 					mode: approvedMode
+ 				};
++				let networkTicket;
++				if (args.network_origins !== void 0) {
++					if (!nativeNetworkApproval) throw new Error("Native tool HTTPS approval is unavailable in this runtime");
++					networkTicket = await nativeNetworkApproval({
++						origins: args.network_origins, policy, approval: ctx.get("approval"),
++						agent: exec.agent, callId: exec.callId, signal: exec.signal
++					});
++				}
+ 				const cwd = exec.agent === void 0 ? void 0 : await ctx.workingDirectory.ensure(exec.agent, exec.signal);
+ 				const workdir = resolveWorkdir(args.workdir, cwd);
+ 				const dshEnv = ctx.shellEnv.collect(exec);
+@@ -671,7 +685,7 @@
+ 					...workdir !== void 0 ? { workdir } : {},
+ 					...args.timeoutMs !== void 0 ? { timeoutMs: args.timeoutMs } : {},
+ 					dshEnv,
+-					...policy !== void 0 ? { sandboxPolicy: policy } : {}
++					...policy !== void 0 ? { sandboxPolicy: networkTicket ? { ...policy, nativeNetworkApproval: networkTicket } : policy } : {}
+ 				};
+ 				if (args.run_in_background === true) {
+ 					if (!backgroundEnabled) throw new Error("run_in_background is disabled for this deployment (enableRunInBackground: false)");

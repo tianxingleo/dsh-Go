@@ -41,6 +41,7 @@ export class VirtualSubprocessRuntime {
   #createOwnedGitServer;
   #selectExternal;
   #linux;
+  #nativePython;
   #concurrent;
 
   constructor({ workspaceRoots, temporaryRoot, onSpillFailure = () => {} } = {}, internals = {}) {
@@ -49,6 +50,7 @@ export class VirtualSubprocessRuntime {
     this.#selectExternal = internals.selectExternal;
     // The owner's Linux backend, looked up when a shell starts.
     this.#linux = internals.linux ?? (() => undefined);
+    this.#nativePython = internals.nativePython ?? (() => undefined);
     this.#concurrent = internals.concurrent === true;
     if (typeof this.#createOwnedGitServer !== 'function') throw new TypeError('Invalid owned-resource server factory');
     if (!Array.isArray(workspaceRoots) || workspaceRoots.length === 0) {
@@ -133,7 +135,8 @@ export class VirtualSubprocessRuntime {
     }
     const external = this.#selectExternal?.(argv, policy);
     if (external) {
-      const routed = policy ? external.prepare(argv, policy, spec.signal) : argv;
+      const scoped = grant ? { ...policy, nativeWorkspaceGrant: { id: grant.id, generation: grant.generation } } : policy;
+      const routed = scoped ? external.prepare(argv, scoped, spec.signal) : argv;
       return external.spawn({ ...spec, argv: routed, ...(policy ? { policy } : {}) });
     }
     const lane = this.#concurrent ? { queue: [] } : this.lanes[commandName(argv[0]) === 'rg' ? 'search' : 'execution'];
@@ -305,6 +308,16 @@ export class VirtualSubprocessRuntime {
             });
             if (!grant && linux) state.resources = createLinuxForwardServer({ linux, send, next: state.resources,
               workspaceRoot: policy?.workspaceRoot ?? cwd, mode: policy?.mode ?? 'workspace-write' });
+            const python = grant && this.#nativePython();
+            const nativeCommands = python?.commands?.filter(name => python.accepts(policy, [name])) ?? [];
+            if (nativeCommands.length) {
+              // Shell bootstrap exports may include engine/plugin values. The
+              // native command only receives assignments made by this script.
+              const forward = async forwarded => python.forward({ ...forwarded,
+                env: Object.fromEntries(Object.entries(forwarded.env).filter(([key, value]) => env[key] !== value)) });
+              state.resources = createLinuxForwardServer({ linux: { forward }, send, next: state.resources,
+                policy: { ...policy, nativeWorkspaceGrant: { id: grant.id, generation: grant.generation } } });
+            }
             if (grant) state.workspace = borrowProcessGrantAuthority().issue([grant], {
               readOnly: policy.mode === 'read-only', workspaceRoot: policy.workspaceRoot,
             });
@@ -315,7 +328,7 @@ export class VirtualSubprocessRuntime {
                 dshOhosVirtualProcess: { protocol: 1 },
                 ...(state.workspace ? { dshOhosWorkspaceGrants: { mounts: state.workspace.mounts } } : {}),
                 argv: [name, ...argv.slice(1)], cwd, policy,
-                roots, linuxCommands: linux?.commands ?? [],
+                roots, linuxCommands: linux?.commands ?? [], nativeCommands,
                 env, stdin: typeof spec.stdio.stdin === 'object' ? spec.stdio.stdin.data : '',
               },
               env: workerEnv, stdout: true, stderr: true,

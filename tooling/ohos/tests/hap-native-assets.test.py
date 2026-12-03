@@ -109,13 +109,25 @@ class Plan(unittest.TestCase):
 
 class Packaging(unittest.TestCase):
     def test_check_arkts_packages_what_audit_hap_expects(self):
-        script = (ROOT / 'tooling/ohos/check-arkts.sh').read_text()
-        audit = (ROOT / 'tooling/ohos/audit-hap.py').read_text()
+        script = (ROOT / 'tooling/ohos/check-arkts.sh').read_text(encoding='utf-8')
+        audit = (ROOT / 'tooling/ohos/audit-hap.py').read_text(encoding='utf-8')
         self.assertNotIn('"$AOT/native_assets', script)
         self.assertIn('native_assets.py" --aot "$AOT" --native "$NATIVE" --copy-to "$LIBS"', script)
         optional = re.search(r"optional = \{name for name in \(([^)]*)\)", audit).group(1)
         copied = re.search(r'for optional in ([^;]*); do', script).group(1).split()
         self.assertEqual(sorted(re.findall(r"'([\w.+]+)'", optional)), sorted(copied))
+
+    def test_legacy_unwind_tags_require_the_private_provider(self):
+        name = hap_libs.PACKAGED_UNWINDER
+        version = (f'  0x0000: Version: 1  File: {name}  Cnt: 1\n'
+                   '  0x0010: Name: GLIBC_2.0  Flags: none  Version: 2\n')
+        symbol = '  5: 0000000000 0 FUNC WEAK DEFAULT UND __register_frame_info@GLIBC_2.0\n'
+        extension = 'libdsh_py_ext_fixture.so'
+        accepts = hap_libs.private_unwind_versions
+        self.assertTrue(accepts(version + symbol, extension, name))
+        self.assertFalse(accepts(version.replace(name, 'libc.so') + symbol, extension, name))
+        self.assertFalse(accepts(version + symbol.replace('__register_frame_info', 'malloc'), extension, name))
+        self.assertFalse(accepts(version + symbol.replace('UND', '10'), extension, name))
 
 
 class SqliteInputs(unittest.TestCase):

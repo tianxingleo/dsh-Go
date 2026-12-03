@@ -11,7 +11,7 @@ import { createHttpDispatcher } from '../net/dispatcher.mjs';
 import { nodeCommand } from './node-command.mjs';
 import { nodeScriptAvailable } from './node-script.mjs';
 
-const { argv, cwd, roots, stdin, env, policy, linuxCommands = [] } = workerData;
+const { argv, cwd, roots, stdin, env, policy, linuxCommands = [], nativeCommands = [] } = workerData;
 const workspaceGrant = workerData.dshOhosWorkspaceGrants !== undefined;
 const ownedGitClient = createOwnedGitClient(parentPort);
 const linuxClient = createLinuxForwardClient(parentPort);
@@ -42,7 +42,9 @@ const bash = new Bash({
       workspaceRoots: [policy?.workspaceRoot ?? cwd], readOnly: policy?.mode === 'read-only' }))]
       : workspaceGrant ? [defineCommand('node', unsupportedGrantCommand)] : []),
     // Statement-buffered: each runs to completion as one job in the App's Linux.
-    ...linuxCommands.map(name => defineCommand(name, workspaceGrant ? unsupportedGrantLinux : linuxClient.command(name))),
+    ...linuxCommands.filter(name => !nativeCommands.includes(name))
+      .map(name => defineCommand(name, workspaceGrant ? unsupportedGrantLinux : linuxClient.command(name))),
+    ...nativeCommands.map(name => defineCommand(name, linuxClient.command(name))),
   ],
   executionLimits: { maxExecutionTimeMs: Infinity, maxOutputSize: 64 * 1024 * 1024 },
 });

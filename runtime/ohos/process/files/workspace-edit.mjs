@@ -82,6 +82,10 @@ function workspaceOperationScope(target, policy, requestSignal, destination) {
       throw Object.assign(new Error('文件夹授权当前不可用，请在系统选择器中重新选择该文件夹。', { cause: error }),
         { code: 'ENOENT', reason: 'ERR_WORKSPACE_REAUTHORIZATION_REQUIRED' });
     }
+    const expected = policy.nativeWorkspaceGrant;
+    if (expected && (expected.id !== grant.id || expected.generation !== grant.generation)) {
+      throw fail('ERR_WORKSPACE_CHANGED', '原生作业的工作区授权在发布前已更换');
+    }
     if (policy.mode === 'read-only' || !grant.writable) throw fail('EACCES', '授权文件夹没有本次编辑所需的写入权限。');
     const lease = borrowProcessGrantAuthority().issue([grant], { readOnly: false, workspaceRoot: root });
     let handle, result, failure, failed = false, committed = false, publicationAttempted = false, cleanupFailed = false, wholeWritePartial = false;
@@ -330,7 +334,8 @@ function workspaceOperationScope(target, policy, requestSignal, destination) {
         destination: Object.freeze({ probe: () => probe(destinationRelative),
           openDiffInput: () => openDiffInput(destinationRelative), write: writeMove }),
         beginCommit() { checkAbort(signal); commitPhase = true; },
-      }) : Object.freeze({ probe, read, write, writeWhole, openDiffInput, remove });
+      }) : Object.freeze({ probe, read, write, writeWhole, openDiffInput, remove,
+        mkdir: async () => { await turn(signal); binding.mutate(handle, 'mkdir', relative); committed = true; } });
       result = await action(io);
     } catch (error) { recordFailure(error, 'workspace edit failed'); }
     if (handle !== undefined) {
