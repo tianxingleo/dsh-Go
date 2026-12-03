@@ -10,7 +10,7 @@ import hilog from '@ohos.hilog';
 import { RuntimeChannelError } from './RuntimeCore';
 import { RuntimeController } from './RuntimeController';
 import { LinuxRunRequest } from './LinuxControl';
-import type { LinuxManagementRequest, LinuxProxyConfiguration } from './LinuxControl';
+import type { LinuxManagementRequest, LinuxProxyConfiguration, QemuProfile } from './LinuxControl';
 import { ManagedSkillOwner } from './ManagedSkillService';
 import { PhoneBridge } from '../phone/PhoneBridge';
 import type { HostPhoneKey } from 'libdsh_host.so';
@@ -181,8 +181,38 @@ export class RuntimePlugin implements FlutterPlugin, MethodCallHandler, StreamHa
     if (call.method === 'getLinuxStatus') { result.success(await controller.getLinuxStatus()); return; }
     if (call.method === 'setLinuxEnabled') {
       const enabled: Any = call.argument('enabled');
+      const backend: Any = call.argument('backend');
       if (typeof enabled !== 'boolean') throw new RuntimeChannelError('ohos_linux_arguments', 'Linux 开关必须是布尔值。');
-      result.success(await controller.setLinuxEnabled(enabled)); return;
+      if (backend !== null && backend !== undefined && typeof backend !== 'string') {
+        throw new RuntimeChannelError('ohos_linux_arguments', 'Linux 后端参数无效。');
+      }
+      result.success(await controller.setLinuxEnabled(enabled, typeof backend === 'string' ? backend : undefined)); return;
+    }
+    if (call.method === 'configureQemu') {
+      const profile: Any = call.argument('profile');
+      if (profile === null || profile === undefined) { result.success(await controller.configureQemu()); return; }
+      if (typeof profile !== 'string' || profile.length > 4096) {
+        throw new RuntimeChannelError('ohos_linux_arguments', 'QEMU 配置参数无效。');
+      }
+      result.success(await controller.configureQemu(JSON.parse(profile) as QemuProfile)); return;
+    }
+    if (call.method === 'resizeQemuUser') {
+      const size: Any = call.argument('sizeGiB');
+      if (typeof size !== 'number' || !Number.isSafeInteger(size) || size < 1 || size > 1024) {
+        throw new RuntimeChannelError('ohos_linux_arguments', 'QEMU 磁盘容量无效。');
+      }
+      result.success(await controller.resizeQemuUser(size)); return;
+    }
+    if (call.method === 'manageQemuFile') {
+      const operation: Any = call.argument('operation');
+      if (typeof operation !== 'string' ||
+          !['importSystem', 'importUser', 'exportSystem', 'exportUser', 'repairSystem', 'repairUser', 'kernel'].includes(operation)) {
+        throw new RuntimeChannelError('ohos_linux_arguments', 'QEMU 文件操作无效。');
+      }
+      result.success(await controller.manageQemuFile(operation)); return;
+    }
+    if (call.method === 'updateQemuPackages') {
+      result.success(await controller.updateQemuPackages()); return;
     }
     if (call.method === 'setLinuxProxy') {
       const raw: Any = call.argument('proxy');

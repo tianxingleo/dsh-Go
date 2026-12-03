@@ -42,6 +42,19 @@ class DistributionTests(unittest.TestCase):
         self.assertEqual(result['abilities'][0]['backgroundModes'], ['audioPlayback'])
         self.assertEqual(result['skills'], [{'unrelated': True}])
 
+    def test_runtime_jit_scopes_manifest_to_devices_covered_by_acl(self):
+        document = self.fixture()
+        document['module']['deviceTypes'] = ['phone', 'tablet', '2in1']
+        regular = module.permissions(copy.deepcopy(document), 'store')['module']
+        authorized = module.permissions(copy.deepcopy(document), 'store', runtime_jit=True)['module']
+        self.assertEqual(regular['deviceTypes'], ['phone', 'tablet', '2in1'])
+        self.assertNotIn(module.RUNTIME_JIT, [row['name'] for row in regular['requestPermissions']])
+        self.assertEqual(authorized['deviceTypes'], ['tablet', '2in1'])
+        self.assertIn(module.RUNTIME_JIT, [row['name'] for row in authorized['requestPermissions']])
+        document['module']['deviceTypes'] = ['phone']
+        with self.assertRaisesRegex(module.Refused, 'tablet or 2in1'):
+            module.permissions(document, 'store', runtime_jit=True)
+
     def test_overlay_is_idempotent(self):
         for distribution in ('debug', 'device', 'store'):
             original = module.permissions(self.fixture(), distribution)
@@ -86,7 +99,7 @@ class DistributionTests(unittest.TestCase):
             original = json.dumps(document).encode()
             manifest = app / 'ohos/entry/src/main/module.json5'; manifest.write_bytes(original)
             (app / 'ohos/build-profile.json5').write_text('{"app":{"signingConfigs":[]}}')
-            for name in ('build-hap.sh', 'hap-distribution.py'):
+            for name in ('build-hap.sh', 'hap-distribution.py', 'native_payloads.py'):
                 shutil.copy2(ROOT / 'tooling/ohos' / name, helpers / name)
             asset_helpers = root / 'runtime/ohos/package'; asset_helpers.mkdir(parents=True)
             shutil.copy2(ROOT / 'runtime/ohos/package/linux-assets.py', asset_helpers / 'linux-assets.py')
@@ -130,7 +143,7 @@ class DistributionTests(unittest.TestCase):
                 original = json.dumps(self.fixture()).encode()
                 manifest = app / 'ohos/entry/src/main/module.json5'; manifest.write_bytes(original)
                 (app / 'ohos/build-profile.json5').write_text('{"app":{"signingConfigs":[]}}')
-                for name in ('build-hap.sh', 'hap-distribution.py'):
+                for name in ('build-hap.sh', 'hap-distribution.py', 'native_payloads.py'):
                     shutil.copy2(ROOT / 'tooling/ohos' / name, helpers / name)
                 asset_helpers = root / 'runtime/ohos/package'; asset_helpers.mkdir(parents=True)
                 shutil.copy2(ROOT / 'runtime/ohos/package/linux-assets.py', asset_helpers / 'linux-assets.py')

@@ -5,6 +5,8 @@ import util from '@ohos.util';
 import connection from '@ohos.net.connection';
 import UIAbility from '@ohos.app.ability.UIAbility';
 import preferences from '@ohos.data.preferences';
+import abilityAccessCtrl from '@ohos.abilityAccessCtrl';
+import deviceInfo from '@ohos.deviceInfo';
 import type { HostState, HostEvent, HostOptions, HostLifecycleSnapshot } from 'libdsh_host.so';
 import { loadNativeHost, peekNativeHost, nativeHostState, nativeHostTouched, configureNativeRecovery, NativeRecoveryGate } from './NativeHost';
 import { RuntimeChannelError, RuntimeManifest, RuntimeFile, RuntimeInstaller, RuntimeLogs, RuntimeLogEntry,
@@ -21,10 +23,20 @@ import { TransientTaskOwner } from './TransientTaskOwner';
 import { RuntimeLifecycle, HostLifecycleAck } from './RuntimeLifecycle';
 import { OhosLifecycleTransport } from './OhosLifecycleTransport';
 import { LinuxControl, LinuxRunRequest } from './LinuxControl';
-import type { LinuxManagementRequest, LinuxProxyConfiguration } from './LinuxControl';
+import type { LinuxManagementRequest, LinuxProxyConfiguration, QemuProfile } from './LinuxControl';
+import { QemuFiles } from './QemuFiles';
 import { agentReminderAccess, backgroundComputePermission, backgroundComputeStatus } from './BackgroundCompute';
 
 type RuntimeSink = (event: Map<string, Object | null>) => void;
+
+function runtimeJitAuthorized(accessTokenId: number): boolean {
+  try {
+    if (deviceInfo.deviceType !== 'tablet' && deviceInfo.deviceType !== '2in1') return false;
+    return abilityAccessCtrl.createAtManager().checkAccessTokenSync(
+      accessTokenId, 'ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY'
+    ) === abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED;
+  } catch (_) { return false; }
+}
 const LIFECYCLE_NOTICE = '前后台状态尚未同步，本机任务可能仍在暂停或运行；正在重试。';
 // Short of Android's two minutes: the system ending a suspended app is ordinary here,
 // and a phone app is often only on screen for a moment. Long enough to outlast a start
@@ -98,6 +110,7 @@ export class RuntimeController {
   private requestedStop: boolean = false;
   private stopping: Promise<void> | null = null;
   private linux: LinuxControl = new LinuxControl();
+  private qemuFiles: QemuFiles = new QemuFiles();
   private timer: number | null = null;
   private qualificationTimer: number | null = null;
   private pollIntervalMs: number = 100;
@@ -732,7 +745,8 @@ export class RuntimeController {
       Object.keys(environment).forEach((key: string) => this.logs.rememberSecret(environment[key]));
       const options: HostOptions = { runtimeRoot: this.installer.root, guestRoot: this.paths.guestRoot, dshHome: dshHome,
         workspaceRoots: [workspace], cacheDir: cache, nativeLibraryDir: nativeLibraryDir,
-        linuxDirectory: this.paths.linuxDirectory, env: environment, safeMode: selectedMode === 'safe' };
+        linuxDirectory: this.paths.linuxDirectory, env: environment, safeMode: selectedMode === 'safe',
+        jitAuthorized: selectedMode !== 'safe' && runtimeJitAuthorized(this.context.applicationInfo.accessTokenId) };
       this.requestedStop = false;
       this.runtimeGeneration++;
       const host = await loadNativeHost();
@@ -852,10 +866,34 @@ export class RuntimeController {
     return this.linux.getStatus(state.baseUrl as string, state.token as string);
   }
 
-  setLinuxEnabled(enabled: boolean): Promise<string> {
+  setLinuxEnabled(enabled: boolean, backend?: string): Promise<string> {
     if (this.requestedStop || this.resetRequested) throw new RuntimeChannelError('ohos_linux_stopping', '引擎正在停止，未更改 Linux 开关。');
     const state = this.linuxHost();
-    return this.linux.setEnabled(state.baseUrl as string, state.token as string, enabled);
+    return this.linux.setEnabled(state.baseUrl as string, state.token as string, enabled, backend);
+  }
+
+  configureQemu(profile?: QemuProfile): Promise<string> {
+    const state = this.linuxHost();
+    return this.linux.configureQemu(state.baseUrl as string, state.token as string, profile);
+  }
+
+  resizeQemuUser(sizeGiB: number): Promise<string> {
+    const state = this.linuxHost();
+    return this.linux.resizeQemuUser(state.baseUrl as string, state.token as string, sizeGiB);
+  }
+
+  updateQemuPackages(): Promise<string> {
+    const state = this.linuxHost();
+    return this.linux.updateQemuPackages(state.baseUrl as string, state.token as string);
+  }
+
+  async manageQemuFile(operation: string): Promise<string> {
+    const result = await this.qemuFiles.run(this.context, operation, (id: string, initrd: boolean): Promise<string> => {
+      if (this.requestedStop || this.resetRequested) throw new RuntimeChannelError('ohos_linux_stopping', '引擎正在停止。');
+      const state = this.linuxHost();
+      return this.linux.qemuFile(state.baseUrl as string, state.token as string, operation, id, initrd);
+    });
+    return result ?? this.getLinuxStatus();
   }
 
   setLinuxProxy(proxy: LinuxProxyConfiguration): Promise<string> {

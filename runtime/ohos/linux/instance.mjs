@@ -126,6 +126,12 @@ async function lockRoot(fs, directory, lockExclusive) {
     throw cause;
   }
 }
+
+// QEMU has a separate private root and uses the same native flock boundary.
+export function lockLinuxStorage(directory, lockExclusive, fs = promises) {
+  checkRoot(directory, lockExclusive);
+  return lockRoot(fs, directory, lockExclusive);
+}
 // A directory goes recursively (fs.rm never follows a link inside it). Any
 // other entry, a planted symlink included, is unlinked by name: never opened,
 // never followed, so nothing outside the root can be touched.

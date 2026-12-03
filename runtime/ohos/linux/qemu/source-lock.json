@@ -1,0 +1,19 @@
+{
+  "git": {
+    "qemu": ["https://github.com/harmoninux/qemu.git", "50ce7096eb6b338bee88a0960c543f93f1b16959"],
+    "libslirp": ["https://gitlab.freedesktop.org/slirp/libslirp.git", "26be815b86e8d49add8c9a8b320239b9594ff03d"],
+    "dtc": ["https://github.com/dgibson/dtc.git", "b6910bec11614980a21e46fbccc35934b671bd81"],
+    "keycodemapdb": ["https://github.com/qemu/keycodemapdb.git", "f5772a62ec52591ff6870b7e8ef32482371f22c6"],
+    "proxy-libintl": ["https://github.com/frida/proxy-libintl.git", "c03e1a74b17fa7ec467e110130775409e4828a4c"],
+    "berkeley-softfloat-3": ["https://gitlab.com/qemu-project/berkeley-softfloat-3.git", "b64af41c3276f97f0e181920400ee056b9c88037"],
+    "berkeley-testfloat-3": ["https://gitlab.com/qemu-project/berkeley-testfloat-3.git", "e7af9751d9f9fd3b47911f51a5cfd08af256a9ab"]
+  },
+  "archives": {
+    "glib-2.82.0.tar.xz": ["https://download.gnome.org/sources/glib/2.82/glib-2.82.0.tar.xz", "f4c82ada51366bddace49d7ba54b33b4e4d6067afa3008e4847f41cb9b5c38d3"],
+    "libffi-3.4.6.tar.gz": ["https://github.com/libffi/libffi/releases/download/v3.4.6/libffi-3.4.6.tar.gz", "b0dea9df23c863a7a50e825440f3ebffabd65df1497108e5d437747843895a4e"],
+    "pcre2-10.45.tar.gz": ["https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.45/pcre2-10.45.tar.gz", "0e138387df7835d7403b8351e2226c1377da804e0737db0e071b48f07c9d12ee"],
+    "pixman-0.42.2.tar.gz": ["https://cairographics.org/releases/pixman-0.42.2.tar.gz", "ea1480efada2fd948bc75366f7c349e1c96d3297d09a3fe62626e38e234a625e"],
+    "zlib-1.3.1.tar.gz": ["https://zlib.net/fossils/zlib-1.3.1.tar.gz", "9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23"],
+    "zstd-1.5.7.tar.gz": ["https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz", "eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3"]
+  }
+}

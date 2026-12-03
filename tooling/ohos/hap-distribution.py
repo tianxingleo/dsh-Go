@@ -11,15 +11,17 @@ import tempfile
 RESTRICTED = ('ohos.permission.KEEP_BACKGROUND_RUNNING_SYSTEM', 'ohos.permission.READ_PASTEBOARD',
               # Needs AGC's agent reminder service before it does anything, so the first install stays without it.
               'ohos.permission.PUBLISH_AGENT_REMINDER')
+RUNTIME_JIT = 'ohos.permission.kernel.ALLOW_WRITABLE_CODE_MEMORY'
 
 
 class Refused(ValueError):
     """Our own message: it names a setting, never a value, so it's safe to print."""
 
 
-def permissions(document, distribution):
+def permissions(document, distribution, runtime_jit=False):
     module = document['module']
-    requested = [row for row in module.get('requestPermissions', []) if row['name'] not in RESTRICTED]
+    requested = [row for row in module.get('requestPermissions', [])
+                 if row['name'] not in (*RESTRICTED, RUNTIME_JIT)]
     entry = next(row for row in module['abilities'] if row['name'] == 'EntryAbility')
     modes = [mode for mode in entry.get('backgroundModes', []) if mode != 'taskKeeping']
     if distribution != 'store':
@@ -30,6 +32,12 @@ def permissions(document, distribution):
                           'usedScene': {'abilities': ['EntryAbility'], 'when': 'inuse'}})
         requested.append({'name': RESTRICTED[2]})
         modes.append('taskKeeping')
+    if runtime_jit:
+        devices = [name for name in module.get('deviceTypes', []) if name in ('tablet', '2in1')]
+        if not devices:
+            raise Refused('Runtime JIT requires the tablet or 2in1 device type')
+        module['deviceTypes'] = devices
+        requested.append({'name': RUNTIME_JIT})
     module['requestPermissions'] = requested
     if modes:
         entry['backgroundModes'] = modes
@@ -114,7 +122,8 @@ def main():
     args = parser.parse_args()
     try:
         if args.command == 'permissions':
-            result = permissions(json.loads(args.input.read_text()), args.distribution)
+            result = permissions(json.loads(args.input.read_text()), args.distribution,
+                                 runtime_jit=os.environ.get('DSH_OHOS_RUNTIME_JIT_ACL') == '1')
             args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n')
         elif args.command == 'check-signing':
             material()

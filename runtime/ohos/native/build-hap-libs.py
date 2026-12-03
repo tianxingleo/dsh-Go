@@ -23,6 +23,18 @@ def renamed_api(name):
     return name.startswith(('dsh_napi_', 'dsh_node_api_'))
 
 
+def available_exports(symbols):
+    for name in symbols:
+        plain, default, version = name.partition('@@')
+        if default:
+            # A default definition satisfies either a versionless import or
+            # an import requesting that exact version. Nondefaults keep @.
+            yield plain
+            yield plain + '@' + version
+        else:
+            yield name
+
+
 class Elf:
     def __init__(self, path, tools):
         self.path = path
@@ -64,7 +76,7 @@ def audit(libraries, sdk):
                 problems.append(f'{name} needs {dependency}, outside the set and the SDK sysroot')
             else:
                 pending += closure[dependency].needed
-        visible = {symbol for dep in closure.values() if dep for symbol in dep.defined}
+        visible = {symbol for dep in closure.values() if dep for symbol in available_exports(dep.defined)}
         unresolved = sorted(elf.strong - visible)
         if unresolved:
             problems.append(f'{name} has unresolved strong imports: {unresolved}')

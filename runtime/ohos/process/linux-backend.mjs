@@ -24,6 +24,31 @@ const pip = [
 const fail = (code, message, exitCode) => Object.assign(new Error(message), { code, exitCode });
 const deferred = () => { const value = Promise.withResolvers(); value.promise.catch(() => {}); return value; };
 
+/** One just-bash statement. Buffer bounded binary output for the shell Worker. */
+export async function forwardCommand(spawn, spec) {
+  const output = { stdout: [], stderr: [] };
+  let bytes = 0, overflow = false, job, outcome;
+  try {
+    job = spawn({ ...spec, graceMs: 10000, stdio: { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' } });
+  } catch (error) {
+    return { stdout: Buffer.alloc(0), stderr: Buffer.from(`${error.code ?? 'ERR_OHOS_LINUX_COMMAND'}: ${error.message}\n`), exitCode: 126 };
+  }
+  for (const label of ['stdout', 'stderr']) job[label].on('data', chunk => {
+    bytes += chunk.length;
+    if (bytes <= outputLimit) output[label].push(chunk);
+    else if (!overflow) { overflow = true; job.terminate(); }
+  });
+  job.stdin.end(spec.stdin);
+  try { outcome = await job.done; }
+  catch (error) {
+    output.stderr.push(Buffer.from(`${error.code ?? 'ERR_OHOS_LINUX_UNKNOWN'}: ${error.message}\n`));
+    outcome = { exitCode: 1 };
+  }
+  if (overflow) output.stderr.push(Buffer.from('ERR_OHOS_LINUX_OUTPUT_LIMIT: 命令输出超过 64 MiB\n'));
+  const exitCode = overflow ? 1 : outcome.exitCode ?? 128 + (constants.signals[outcome.signal] ?? constants.signals.SIGKILL);
+  return { stdout: Buffer.concat(output.stdout), stderr: Buffer.concat(output.stderr), exitCode };
+}
+
 function guestArgv([command, ...args]) {
   const name = basename(command);
   if (name === 'pip' || name === 'pip3') return ['python3', '-c', pip, ...args];
@@ -66,10 +91,18 @@ export class LinuxCommandBackend {
     return [...argv];
   }
 
+  isAvailable() { return this.#control.canRoute?.() ?? this.#control.status().enabled; }
+  terminalAvailable() { return this.#control.terminalAvailable?.() === true; }
+  async terminalEnvironment(signal) {
+    signal?.throwIfAborted();
+    return { platform: 'posix', defaultShell: '/bin/sh' };
+  }
+  spawnTerminal(spec) { return this.#control.spawnTerminal(spec); }
+
   async resolveExecutable(command, _env, signal) {
     signal?.throwIfAborted();
     // Whether the guest has it is known only by running it; whether Linux is on is known now.
-    if (!this.#control.status().enabled) throw new SubprocessExecutableNotFoundError(`${command} 在 App 内 Linux 环境中运行；Linux 环境未开启`);
+    if (!this.isAvailable()) throw new SubprocessExecutableNotFoundError(`${command} 在 App 内 Linux 环境中运行；Linux 环境未开启`);
     return command;
   }
 
@@ -192,30 +225,7 @@ export class LinuxCommandBackend {
   }
 
   /** One just-bash statement: buffered output, like the virtual node command. */
-  async forward({ argv, cwd, env, stdin, policy, signal }) {
-    const output = { stdout: [], stderr: [] };
-    let bytes = 0, overflow = false, job, outcome;
-    try {
-      job = this.spawn({ argv, cwd, env, policy, signal, graceMs: 10000, stdio: { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' } });
-    } catch (error) {
-      return { stdout: Buffer.alloc(0), stderr: Buffer.from(`${error.code ?? 'ERR_OHOS_LINUX_COMMAND'}: ${error.message}\n`), exitCode: 126 };
-    }
-    for (const label of ['stdout', 'stderr']) job[label].on('data', chunk => {
-      bytes += chunk.length;
-      if (bytes <= outputLimit) output[label].push(chunk);
-      else if (!overflow) { overflow = true; job.terminate(); }
-    });
-    job.stdin.end(stdin);
-    try { outcome = await job.done; }
-    catch (error) {
-      output.stderr.push(Buffer.from(`${error.code ?? 'ERR_OHOS_LINUX_UNKNOWN'}: ${error.message}\n`));
-      outcome = { exitCode: 1 };
-    }
-    if (overflow) output.stderr.push(Buffer.from('ERR_OHOS_LINUX_OUTPUT_LIMIT: Linux 命令输出超过 64 MiB\n'));
-    // A signalled command reports 128+N to the shell, as a POSIX shell would.
-    const exitCode = overflow ? 1 : outcome.exitCode ?? 128 + (constants.signals[outcome.signal] ?? constants.signals.SIGKILL);
-    return { stdout: Buffer.concat(output.stdout), stderr: Buffer.concat(output.stderr), exitCode };
-  }
+  forward(spec) { return forwardCommand(value => this.spawn(value), spec); }
 
   dispose() {
     if (this.#disposal) return this.#disposal;

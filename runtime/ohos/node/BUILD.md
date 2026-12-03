@@ -61,9 +61,9 @@ python3 runtime/ohos/node/build-node.py \
 | --- | --- |
 | 目标 | `--dest-os=openharmony --dest-cpu=arm64 --cross-compiling --shared` |
 | 编译器 | 主机 clang 23.1.1，`--target=aarch64-linux-ohos`，SDK sysroot，`-resource-dir` 指向 `--cxx-runtime`；宿主 GCC 单独配置 |
-| 链接器 | SDK `ld.lld`（`--ld-path`），`-Wl,--no-undefined`；clang 23 的目标文件可由 lld 15 正常链接 |
+| 链接器 | SDK `ld.lld`（`--ld-path`），`-Wl,--no-undefined`，明确通过 `--rtlib=compiler-rt` 选择同版本的 LLVM 运行库 |
 | 线程局部存储 | 模拟 TLS（`__emutls_*`）。SDK clang 15 和上游 clang 23 对这个目标的默认值相同，实测两者生成相同的重定位；SDK 工具链文件只在 HWASan 时才加 `-fno-emulated-tls`。`__emutls_get_address` 来自静态链入且隐藏的 builtins |
-| 默认执行 | `--v8-options=--jitless`，宿主启动参数再次固定 `--jitless` |
+| 默认执行 | `--v8-options=--jitless`。宿主默认传入 `--jitless`。应用通过鸿蒙 JIT 权限与设备探测后，可明确传入 `--no-jitless` |
 | Node 内置功能 | SQLite、zstd、OpenSSL 保留原来的静态内置配置，配置文件中断言其相关选项 |
 | ICU | `small-icu`，`root,en`；Unicode 字符串和 UTF-8 文件名保留，完整的中文 Intl 本地化数据不是本构建的承诺 |
 | 环境选项 | 禁用 `NODE_OPTIONS` 解析，宿主明确传 `--import`、`--expose-internals` 等固定参数 |

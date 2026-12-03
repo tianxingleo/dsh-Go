@@ -376,9 +376,10 @@ if [ "$FULL" = 1 ]; then
   done
   # libdsh_host.so is hvigor's to build; libc++_shared.so is its to add.
   cp "$NATIVE/libnode.so" "$NATIVE/libdsh_flock.so" "$NATIVE/libdsh_require_builtin.so" "$LIBS/"
-  for optional in libdsh_linux.so libdsh_workspace_grants.so libdsh_image_codec.so; do
-    if [ -f "$NATIVE/$optional" ]; then cp "$NATIVE/$optional" "$LIBS/"; fi
-  done
+  OPTIONAL_LIBS="$(python3 -I -B "$REPO/tooling/ohos/native_payloads.py" "$NATIVE")"
+  while IFS= read -r optional; do
+    if [ -n "$optional" ]; then cp "$NATIVE/$optional" "$LIBS/"; fi
+  done <<< "$OPTIONAL_LIBS"
   # The transport contains exactly one Stored asset; never expand its members.
   python3 -I - "$RUNTIME" "$RAWFILE" <<'PY_RUNTIME_ARCHIVE'
 import pathlib, sys, zipfile

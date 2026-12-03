@@ -1182,7 +1182,10 @@ def main():
         g.node_tests('linux-routed-disposal-' + mode, [rt + 'linux-routed-disposal.test.mjs'],
                      mode=mode, needs=('prepared-inputs', 'android-targets'))
         g.node_tests('command-router-' + mode,
-                     [rt + 'node-streaming-stdin.test.mjs', rt + 'plugin-process.test.mjs', rt + 'mcp-command-router.test.mjs', rt + 'python-command-router.test.mjs', rt + 'command-router-ownership.test.mjs', rt + 'linux-command-routing.test.mjs'],
+                     [rt + 'node-streaming-stdin.test.mjs', rt + 'plugin-process.test.mjs',
+                      rt + 'mcp-command-router.test.mjs', rt + 'python-command-router.test.mjs',
+                      rt + 'command-router-ownership.test.mjs', rt + 'linux-command-routing.test.mjs',
+                      rt + 'iec-backend.test.mjs'],
                      mode=mode, imports=(["runtime/ohos/sim/marker.mjs"] if mode == 'plain' else []) + ['runtime/ohos/process/node-worker-preload.mjs'],
                      needs=('prepared-inputs', 'android-targets', 'build-bash', 'build-regex'),
                      extra=lambda: {'DSH_PREFIX': str(prefix())})

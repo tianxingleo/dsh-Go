@@ -55,14 +55,10 @@ RUNTIME="${DSH_OHOS_RUNTIME:?Set DSH_OHOS_RUNTIME to the zip from runtime/ohos/p
 RUNTIME="$(cd "$(dirname "$RUNTIME")" && pwd)/$(basename "$RUNTIME")"
 [[ -f "$RUNTIME" ]] || { printf 'Missing runtime zip: %s\n' "$RUNTIME" >&2; exit 1; }
 PREBUILT=(libnode.so libdsh_flock.so libdsh_require_builtin.so)
-# Optional Python is one complete signed pair; never copy arbitrary extra libraries.
-if [[ -f "$NATIVE_LIBS/libdsh_python.so" || -f "$NATIVE_LIBS/libpython3.14.so" ]]; then
-  PREBUILT+=(libdsh_python.so libpython3.14.so)
-fi
-if [[ -f "$NATIVE_LIBS/libdsh_linux.so" ]]; then PREBUILT+=(libdsh_linux.so); fi
-if [[ -f "$NATIVE_LIBS/libdsh_workspace_grants.so" ]]; then PREBUILT+=(libdsh_workspace_grants.so); fi
-# Image is an explicit optional product library; SDK dependencies remain system libraries.
-if [[ -f "$NATIVE_LIBS/libdsh_image_codec.so" ]]; then PREBUILT+=(libdsh_image_codec.so); fi
+OPTIONAL_LIBS="$(python3 -I -B "$APP/../tooling/ohos/native_payloads.py" "$NATIVE_LIBS")"
+while IFS= read -r optional; do
+  if [[ -n "$optional" ]]; then PREBUILT+=("$optional"); fi
+done <<< "$OPTIONAL_LIBS"
 for lib in "${PREBUILT[@]}"; do
   [[ -f "$NATIVE_LIBS/$lib" ]] || { printf 'Missing native library: %s\n' "$NATIVE_LIBS/$lib" >&2; exit 1; }
 done

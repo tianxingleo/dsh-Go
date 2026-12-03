@@ -4,6 +4,20 @@ import { PassThrough, Writable } from 'node:stream';
 const failure = (code, message) => Object.assign(new Error(message), { code });
 export const pythonCommandName = command => /^(?:\/(?:usr\/)?bin\/)?(python3?|pip)$/.exec(command)?.[1];
 
+/** Routes Python CLI to the same isolated provider as the native shell. */
+export function createIsolatedPythonBackend(iec) {
+  const command = ([name, ...args]) => pythonCommandName(name) === 'pip'
+    ? ['python3', '-m', 'pip', ...args]
+    : ['python3', ...args];
+  return {
+    capabilities: iec.capabilities,
+    live: iec.live,
+    prepare: (argv, policy, signal) => iec.prepare(command(argv), policy, signal),
+    spawn: spec => iec.spawn(spec),
+    dispose: () => iec.dispose(),
+  };
+}
+
 /** Host-injected backend. No process-wide builtin patch and no platform spoof. */
 export function createPythonBackend({ native } = {}) {
   return {

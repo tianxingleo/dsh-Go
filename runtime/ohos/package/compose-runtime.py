@@ -236,8 +236,14 @@ class Composer:
             self.inputs.append(item)
             return
         safe_path(destination)
-        if data[:4] in (b'\x7fELF', b'\0asm', b'\xfe\xed\xfa\xce', b'\xce\xfa\xed\xfe',
-                        b'\xfe\xed\xfa\xcf', b'\xcf\xfa\xed\xfe') or data[:2] == b'MZ':
+        executable = data[:4] in (b'\x7fELF', b'\0asm', b'\xfe\xed\xfa\xce', b'\xce\xfa\xed\xfe',
+                                  b'\xfe\xed\xfa\xcf', b'\xcf\xfa\xed\xfe') or data[:2] == b'MZ'
+        # An ARM64 Linux Image can carry an EFI MZ stub. compose_linux_assets
+        # checks this exact asset's ARM64 header and manifest before and after copying.
+        qemu_kernel = (label == 'qemu-assets' and relative == 'kernel-aarch64.bin' and
+                       destination == 'runtime/ohos/linux/qemu-assets/kernel-aarch64.bin' and
+                       data[:2] == b'MZ' and data[56:60] == b'ARM\x64')
+        if executable and not qemu_kernel:
             raise ValueError(f'Unclassified executable/wasm in rawfile payload: {label}/{relative}')
         if destination in self.payload:
             raise ValueError(f'Duplicate payload path: {destination}')
@@ -291,23 +297,47 @@ def compose_python(composer, bundle, source_runtime, repo):
         composer.add(source_runtime / 'python' / name, repo, 'repository', 'runtime/ohos/python/' + name)
 
 
-def compose_linux_assets(composer, directory):
+def compose_linux_assets(composer, directory, qemu=False):
     spec = importlib.util.spec_from_file_location('ohos_linux_assets', Path(__file__).with_name('linux-assets.py'))
     assets = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(assets)
     directory = directory.absolute()
-    verified = assets.verify_assets(directory)
+    verify = assets.verify_qemu_assets if qemu else assets.verify_assets
+    verified = verify(directory)
     for row in verified['files']:
-        destination = assets.DIRECTORY + '/' + row['path']
-        composer.add(directory / row['path'], directory, 'linux-assets', destination)
+        destination = verified['directory'] + '/' + row['path']
+        composer.add(directory / row['path'], directory, 'qemu-assets' if qemu else 'linux-assets', destination)
         copied = composer.payload[destination]
         if copied['size'] != row['size'] or copied['sha256'] != row['sha256']:
             raise ValueError('Linux asset changed between validation and composition')
     # Verify the actual private payload, including decompressed identities.
     # The trusted source directory is not a substitute for the bytes published.
-    if assets.verify_assets(composer.files / assets.DIRECTORY) != verified:
+    if verify(composer.files / verified['directory']) != verified:
         raise ValueError('Composed Linux assets differ from the verified input')
     return verified
+
+
+def compose_native_notices(composer, directory, kind):
+    directory = directory.resolve(strict=True)
+    inputs = list(records(directory))
+    if not inputs or any(path.suffix.lower() not in {'.txt', '.md', '.json'} for path in inputs):
+        raise ValueError(f'{kind} notices must be text or JSON files')
+    for path in inputs:
+        destination = f'runtime/ohos/licenses/{kind}/' + path.relative_to(directory).as_posix()
+        composer.add(path, directory, kind + '-notices', destination)
+
+
+def compose_iec_python_data(composer, directory):
+    directory = directory.resolve(strict=True)
+    if any(not (directory / name).is_file() for name in ('python312.zip', 'cacert.pem')):
+        raise ValueError('IEC Python requires a standard library ZIP and CA certificate file')
+    for path in records(directory):
+        relative = path.relative_to(directory).as_posix()
+        if relative not in ('python312.zip', 'cacert.pem') and not relative.startswith(('site-packages/', 'fonts/')):
+            raise ValueError('Unexpected IEC Python data: ' + relative)
+        if re.search(r'\.(?:so|node|dll|dylib)(?:\.\d+)*$', relative, re.I):
+            raise ValueError('IEC Python native modules belong in the signed HAP library directory')
+        composer.add(path, directory, 'iec-python-data', 'runtime/ohos/native-tools/python/' + relative)
 
 
 def checked_lock(prefix: Path, expected: str):
@@ -460,7 +490,8 @@ def assemble(args):
         composer.dependencies(process, 'process-dependencies', 'runtime/ohos/process',
                               packages['process'], config['processRemovePackages'], config['processRemoveFiles'])
         source_runtime = repo / 'runtime/ohos'
-        for directory in ('net', 'publication', 'capabilities', 'lifecycle', 'phone', 'process', 'process/files', 'plugins', 'linux', 'image'):
+        for directory in ('net', 'publication', 'capabilities', 'lifecycle', 'phone', 'process', 'process/files', 'plugins',
+                          'linux', 'linux/qemu', 'image'):
             for source in sorted((source_runtime / directory).glob('*.mjs')):
                 if source.name.startswith(('build-', 'link-')):
                     continue
@@ -468,6 +499,13 @@ def assemble(args):
         if args.python_bundle:
             compose_python(composer, args.python_bundle, source_runtime, repo)
         linux_assets = compose_linux_assets(composer, args.linux_assets) if args.linux_assets else None
+        qemu_assets = compose_linux_assets(composer, args.qemu_assets, qemu=True) if args.qemu_assets else None
+        if args.qemu_notices:
+            compose_native_notices(composer, args.qemu_notices, 'qemu')
+        if args.native_tool_notices:
+            compose_native_notices(composer, args.native_tool_notices, 'iec')
+        if args.native_tool_data:
+            compose_iec_python_data(composer, args.native_tool_data)
         for name in ('preload.mjs', 'node-version.json'):
             composer.add(source_runtime / name, repo, 'repository', 'runtime/ohos/' + name)
         composer.add(source_runtime / 'linux/native/THIRD-PARTY-NOTICES.txt', repo, 'repository',
@@ -581,6 +619,9 @@ def assemble(args):
                   'compileCache': 'HostOptions.cacheDir/node-compile-cache; never part of immutable rawfile'}
         if linux_assets:
             report['linuxAssets'] = linux_assets
+        if qemu_assets:
+            report['qemuAssets'] = qemu_assets
+            report['nativeLibraries']['qemu'] = 'libdsh_qemu_host.so'
         (staging / 'composition-report.json').write_bytes(json_bytes(report))
         os.rename(staging, output)
         return report
@@ -596,12 +637,18 @@ def main():
         parser.add_argument('--' + name, type=Path, required=True)
     parser.add_argument('--python-bundle', type=Path, help='Verified CPython bundle from prepare-bundle.py; optional')
     parser.add_argument('--linux-assets', type=Path, help='Trusted six-file assets directory from build-linux-assets.py; optional')
+    parser.add_argument('--qemu-assets', type=Path, help='Trusted ARM64 assets from build-qemu-guest.py; optional')
+    parser.add_argument('--qemu-notices', type=Path, help='License files and source locks from build-qemu.py')
+    parser.add_argument('--native-tool-notices', type=Path, help='License files for the optional IEC tools')
+    parser.add_argument('--native-tool-data', type=Path, help='Optional verified IEC Python standard library and pure wheels')
     parser.add_argument('--node', type=Path, required=True)
     parser.add_argument('--runtime-core', type=Path, required=True,
                         help='Actual RuntimeCore.ets consumer; type syntax is erased for Linux validation')
     parser.add_argument('--keep-expanded', action='store_true',
                         help='Keep the verified expanded tree outside rawfile for build-time inspection only')
     args = parser.parse_args()
+    if bool(args.qemu_assets) != bool(args.qemu_notices):
+        parser.error('--qemu-assets and --qemu-notices are enabled together')
     try:
         report = assemble(args)
     except (OSError, ValueError, KeyError, zipfile.LargeZipFile) as error:

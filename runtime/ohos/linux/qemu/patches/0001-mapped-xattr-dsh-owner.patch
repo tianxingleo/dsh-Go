@@ -1,0 +1,51 @@
+diff --git a/hw/9pfs/9p-local.c b/hw/9pfs/9p-local.c
+--- a/hw/9pfs/9p-local.c
++++ b/hw/9pfs/9p-local.c
+@@ -53,6 +53,9 @@
+ #define BTRFS_SUPER_MAGIC 0x9123683E
+ #endif
+ 
++/* Dedicated account used for confined DSH guest jobs. */
++#define DSH_WORKSPACE_ID 60081
++
+ typedef struct {
+     int mountfd;
+ } LocalData;
+@@ -206,12 +209,16 @@
+         dev_t tmp_dev;
+ 
+         if (fgetxattrat_nofollow(dirfd, name, "user.virtfs.uid", &tmp_uid,
+-                                 sizeof(uid_t)) > 0) {
++                                 sizeof(uid_t)) == sizeof(uid_t)) {
+             stbuf->st_uid = le32_to_cpu(tmp_uid);
++        } else {
++            stbuf->st_uid = DSH_WORKSPACE_ID;
+         }
+         if (fgetxattrat_nofollow(dirfd, name, "user.virtfs.gid", &tmp_gid,
+-                                 sizeof(gid_t)) > 0) {
++                                 sizeof(gid_t)) == sizeof(gid_t)) {
+             stbuf->st_gid = le32_to_cpu(tmp_gid);
++        } else {
++            stbuf->st_gid = DSH_WORKSPACE_ID;
+         }
+         if (fgetxattrat_nofollow(dirfd, name, "user.virtfs.mode", &tmp_mode,
+                                  sizeof(mode_t)) > 0) {
+@@ -790,12 +797,16 @@
+         dev_t tmp_dev;
+ 
+         if (qemu_fgetxattr(fd, "user.virtfs.uid",
+-                           &tmp_uid, sizeof(uid_t)) > 0) {
++                           &tmp_uid, sizeof(uid_t)) == sizeof(uid_t)) {
+             stbuf->st_uid = le32_to_cpu(tmp_uid);
++        } else {
++            stbuf->st_uid = DSH_WORKSPACE_ID;
+         }
+         if (qemu_fgetxattr(fd, "user.virtfs.gid",
+-                           &tmp_gid, sizeof(gid_t)) > 0) {
++                           &tmp_gid, sizeof(gid_t)) == sizeof(gid_t)) {
+             stbuf->st_gid = le32_to_cpu(tmp_gid);
++        } else {
++            stbuf->st_gid = DSH_WORKSPACE_ID;
+         }
+         if (qemu_fgetxattr(fd, "user.virtfs.mode",
+                            &tmp_mode, sizeof(mode_t)) > 0) {
