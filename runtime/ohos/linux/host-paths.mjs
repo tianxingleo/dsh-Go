@@ -8,8 +8,9 @@ const path = value => typeof value === 'string' && isAbsolute(value) && value !=
 const host = isMainThread && (process.platform === 'openharmony' || globalThis[Symbol.for('dsh.go.ohos.sim')] === true);
 const directory = host ? process.env.DSH_GO_OHOS_LINUX_DIRECTORY : undefined;
 const nativeLibraryDirectory = host ? process.env.DSH_GO_OHOS_NATIVE_LIBRARY_DIR : undefined;
+const allowJit = host && process.env.DSH_GO_OHOS_JIT_AUTHORIZED === '1';
 const captured = path(directory) && path(nativeLibraryDirectory)
-  ? Object.freeze({ directory, nativeLibraryDirectory }) : undefined;
+  ? Object.freeze({ directory, nativeLibraryDirectory, ...(allowJit ? { allowJit } : {}) }) : undefined;
 let lockExclusive;
 if (host) {
   try {

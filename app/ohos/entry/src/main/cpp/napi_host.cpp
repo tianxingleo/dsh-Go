@@ -56,6 +56,10 @@ dsh::HostOptions Options(napi_env env, napi_value value) {
   napi_valuetype safe_type;
   Check(napi_typeof(env, safe, &safe_type));
   if (safe_type != napi_undefined) Check(napi_get_value_bool(env, safe, &options.safe_mode));
+  napi_value jit = Property(env, value, "jitAuthorized");
+  napi_valuetype jit_type;
+  Check(napi_typeof(env, jit, &jit_type));
+  if (jit_type != napi_undefined) Check(napi_get_value_bool(env, jit, &options.jit_authorized));
   options.runtime_root = String(env, Property(env, value, "runtimeRoot"));
   options.guest_root = String(env, Property(env, value, "guestRoot"));
   options.dsh_home = String(env, Property(env, value, "dshHome"));

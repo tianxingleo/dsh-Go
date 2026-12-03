@@ -1,5 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { lstat, realpath } from 'node:fs/promises';
 import { STATUS_CODES } from 'node:http';
+import { dirname, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -80,15 +83,59 @@ export class LinuxControl {
   #failed = false; #unknown = false; #lastError = null; #progress = null; #retirement = null;
   #job; #nextRequestId = 1; #lastRequestDigest; #routed = null; #exports = Object.freeze([]);
   #proxy = new LinuxProxyPolicy();
+  #qemuAssets; #qemuPackaged; #qemuProfile = null; #qemuTask; #backendChoice = 'auto'; #backendType = null;
+  #nativeTools; #qemuMaintenance;
 
-  constructor({ hostPaths, assetsDirectory } = {}, internals = {}) {
+  constructor({ hostPaths, assetsDirectory, qemuAssetsDirectory, initialQemuProfile, nativeTools } = {}, internals = {}) {
     this.#paths = hostPaths; this.#assets = assetsDirectory;
+    this.#qemuAssets = qemuAssetsDirectory;
+    this.#qemuPackaged = !!hostPaths && !!qemuAssetsDirectory
+      && existsSync(join(qemuAssetsDirectory, 'manifest.json'))
+      && existsSync(join(hostPaths.nativeLibraryDirectory, 'libdsh_qemu_host.so'));
+    this.#qemuProfile = initialQemuProfile ?? null;
+    this.#nativeTools = nativeTools;
     // Test-only constructor seam. The production factory below exposes no
     // caller-selected manifest, directory, module, environment or native path.
     this.#loadModule = internals.loadModule ?? (() => import('./owner.mjs'));
   }
   /** App directories every VM of this attempt exports over virtio-9p. */
-  get exports() { return this.#exports; }
+  get exports() {
+    return this.#backendType === 'qemu' && this.#backend && !this.#owner?.sharing
+      ? Object.freeze([]) : this.#exports;
+  }
+  executionStrategy() { return this.#qemuProfile?.executionStrategy ?? 'auto'; }
+  canRoute() {
+    return (this.#enabled || this.#qemuPackaged && this.#backendChoice !== 'tinyemu' && this.#qemuProfile?.onDemand)
+      && !this.#closing && !this.#failed && !this.#unknown && !this.#disablePromise && !this.#qemuTask;
+  }
+  terminalAvailable() {
+    return this.status().admission && this.#backend?.terminalAvailable === true;
+  }
+  async spawnTerminal(spec) {
+    if (!this.terminalAvailable()) throw fail('ERR_OHOS_PTY_UNAVAILABLE', 'Start the QEMU guest before opening its terminal');
+    if (this.#routed || this.#job && this.#job.state !== 'settled') {
+      throw fail('ERR_OHOS_LINUX_BUSY', 'A Linux command is still running');
+    }
+    const env = this.#proxy.forRequest(withoutInheritedProxy(spec.env)).environment;
+    const pending = { label: 'shell', handle: null };
+    this.#routed = pending;
+    let terminal;
+    try {
+      const signals = [spec.signal, this.#installAbort?.signal].filter(Boolean);
+      terminal = await this.#backend.spawnTerminal({
+        ...spec, cwd: '/workspace', env, signal: signals.length ? AbortSignal.any(signals) : undefined,
+      });
+      pending.handle = {
+        terminate: () => terminal.terminate(),
+        waitForExit: async () => { await terminal.done; return true; },
+      };
+    } catch (cause) {
+      if (this.#routed === pending) this.#routed = null;
+      throw cause;
+    }
+    terminal.done.catch(() => {}).finally(() => { if (this.#routed === pending) this.#routed = null; });
+    return terminal;
+  }
   exportWorkspaces(roots) {
     if (!Array.isArray(roots) || roots.length > 4 || !roots.every(root => typeof root === 'string' && root.startsWith('/') && !root.includes('\0'))) {
       throw new TypeError('At most four absolute App directories can be exported');
@@ -103,7 +150,7 @@ export class LinuxControl {
     return this.#unknown || this.#backend?.state === 'quarantined'
       || (this.#job !== undefined && this.#job.state !== 'settled') || this.#routed !== null
       || (this.#installPromise !== undefined && !this.#installSettled)
-      || this.#disablePromise !== undefined || this.#discardPromise !== undefined
+      || this.#disablePromise !== undefined || this.#discardPromise !== undefined || this.#qemuTask !== undefined
       || (this.#closing && !this.#shutdownComplete);
   }
   status() {
@@ -113,6 +160,9 @@ export class LinuxControl {
     const admission = this.#enabled && this.#phase === 'enabled' && guestOpened && !unknown && !this.#closing && !this.#disablePromise;
     const job = this.#job;
     return { v: 1, instanceId: this.#instanceId, attemptId: this.#attemptId,
+      ...(this.#qemuPackaged ? { qemuAvailable: true, qemuProfile: this.#qemuProfile,
+        backendType: this.#backendType, qemuMode: this.#backendType === 'qemu' ? this.#owner?.mode ?? null : null } : {}),
+      ...(this.#nativeTools ? { nativeTools: this.#nativeTools() } : {}),
       persistentInstanceId: this.#owner?.persistentInstanceId ?? null, bootMode: this.#owner?.bootMode ?? null,
       nativeMemoryRelease: this.#owner?.nativeOwnerCreated ? 'process-exit' : null,
       proxy: this.#proxy.status(),
@@ -131,13 +181,24 @@ export class LinuxControl {
   command(body) {
     if (!plain(body) || body.v !== 1 || typeof body.instanceId !== 'string' ||
         !(body.attemptId === null || typeof body.attemptId === 'string')) throw requestError('Invalid control identity');
-    const fields = { setEnabled: ['enabled'], setProxy: ['proxy'], runPrivateGuest: ['requestId', 'argv', 'cwd', 'env', 'stdin'], shutdown: [], discardRetained: [] };
+    const fields = { setEnabled: ['enabled', 'backend'], setProxy: ['proxy'],
+      runPrivateGuest: ['requestId', 'argv', 'cwd', 'env', 'stdin'], shutdown: [], discardRetained: [],
+      configureQemu: ['profile'], resizeQemuUser: ['sizeGiB'], qemuFile: ['transfer', 'operation', 'initrd'],
+      updateQemuPackages: [] };
     if (!Object.hasOwn(fields, body.action) || Object.keys(body).some(key => !['v', 'instanceId', 'attemptId', 'action', ...fields[body.action]].includes(key))) {
       throw requestError('Unknown action or field');
     }
     if (body.instanceId !== this.#instanceId || body.attemptId !== this.#attemptId) throw fail('ERR_OHOS_LINUX_STALE', 'Control identity no longer matches this runtime attempt');
     if (body.action === 'setEnabled') {
       if (typeof body.enabled !== 'boolean') throw requestError('enabled must be boolean');
+      if (body.backend !== undefined) {
+        if (!['auto', 'qemu', 'tinyemu'].includes(body.backend)) throw requestError('Invalid Linux backend');
+        if ((this.#enabled || this.#installPromise) && this.#backendChoice !== body.backend) {
+          throw fail('ERR_OHOS_LINUX_BUSY', 'Select the backend before enabling Linux');
+        }
+        if (body.backend === 'qemu' && !this.#qemuPackaged) throw fail('ERR_OHOS_QEMU_UNAVAILABLE', 'QEMU assets are unavailable');
+        this.#backendChoice = body.backend;
+      }
       this.#setEnabled(body.enabled);
     } else if (body.action === 'setProxy') {
       if (this.#closing) throw fail('ERR_OHOS_LINUX_CLOSED', 'Final shutdown already started');
@@ -145,6 +206,7 @@ export class LinuxControl {
     } else if (body.action === 'runPrivateGuest') this.#run(body);
     // The only action that completes before replying: a promise of the status.
     else if (body.action === 'discardRetained') return this.#discard();
+    else if (['configureQemu', 'resizeQemuUser', 'qemuFile', 'updateQemuPackages'].includes(body.action)) return this.#manageQemu(body);
     else this.shutdown();
     return this.status();
   }
@@ -157,6 +219,7 @@ export class LinuxControl {
   #setEnabled(enabled) {
     if (this.#closing) throw fail('ERR_OHOS_LINUX_CLOSED', 'Final shutdown already started');
     if (enabled) {
+      if (this.#qemuTask) throw fail('ERR_OHOS_LINUX_BUSY', 'QEMU storage operation is in progress');
       if (this.#disablePromise) throw fail('ERR_OHOS_LINUX_BUSY', 'Disable has not settled');
       if (this.#discardPromise) throw fail('ERR_OHOS_LINUX_BUSY', 'Retained Linux data is being discarded');
       if (this.#failed || this.status().state === 'unknown') throw fail('ERR_OHOS_LINUX_RESTART_REQUIRED', 'This owner cannot be restarted');
@@ -167,6 +230,7 @@ export class LinuxControl {
         return;
       }
       this.#attemptId = randomUUID(); this.#phase = 'installing'; this.#installAbort = new AbortController();
+      this.#backendType = this.#backendChoice === 'tinyemu' || !this.#qemuPackaged ? 'tinyemu' : 'qemu';
       this.#installPromise = this.#install(); this.#installPromise.catch(() => {});
       return;
     }
@@ -176,27 +240,62 @@ export class LinuxControl {
     const installing = !this.#backend;
     // A running VM has one native lifetime. Ordinary off uses its final join
     // barrier; discarded RAM pages cannot resume in this App process.
-    if (!installing) { this.shutdown(); return; }
+    if (!installing && this.#backendType !== 'qemu') { this.shutdown(); return; }
     this.#phase = 'disabling';
     if (installing) this.#installAbort.abort(fail('ABORT_ERR', 'Installation cancelled by explicit switch'));
     this.#disablePromise = (async () => {
       await this.#installPromise.catch(() => {});
       try { await this.#drainJob(); } catch (cause) { this.#recordUnknown(cause); }
-      if (installing && this.#owner) this.#retirement = retirement(await this.#owner.dispose());
+      if (this.#owner) this.#retirement = retirement(await this.#owner.dispose());
+      if (this.#backendType === 'qemu' && this.#retirement?.resourcesRetired !== false) {
+        this.#installPromise = undefined;
+        this.#installAbort = undefined;
+        this.#backend = undefined;
+        this.#failed = false;
+        this.#unknown = false;
+        this.#lastError = null;
+        this.#job = undefined;
+        this.#routed = null;
+      }
       if (!this.#closing) this.#phase = 'disabled';
     })().catch(cause => this.#recordUnknown(cause)).finally(() => { this.#disablePromise = undefined; });
   }
   async #install() {
     const signal = this.#installAbort.signal;
     try {
-      const module = await this.#loadModule(); signal.throwIfAborted();
-      let manifest;
-      try { manifest = await module.loadLinuxInstallationManifest({ assetsDirectory: this.#assets }); }
-      catch (cause) { throw Object.assign(fail('ERR_OHOS_LINUX_ASSETS_UNAVAILABLE', 'Signed Linux assets are unavailable'), { cause }); }
-      signal.throwIfAborted();
-      this.#owner = module.createLinuxInstallationOwner({ ...this.#paths, manifest, exports: this.#exports,
-        onProgress: event => this.#progressEvent(event) });
-      const result = await this.#owner.install({ signal });
+      const onProgress = event => this.#progressEvent(event);
+      let result;
+      if (this.#backendType === 'qemu') {
+        const { QemuInstallationOwner } = await import('./qemu/owner.mjs');
+        signal.throwIfAborted();
+        this.#owner = new QemuInstallationOwner({
+          paths: this.#paths, assetsDirectory: this.#qemuAssets,
+          exports: this.#qemuProfile?.shareWorkspace === false ? [] : this.#exports, onProgress,
+          allowJit: this.#paths.allowJit, onProfile: profile => { this.#qemuProfile = profile; },
+        });
+        try {
+          result = await this.#owner.install({ signal });
+        } catch (cause) {
+          // An automatic migration fallback is safe only when OHOS refused
+          // to create a native process. Once a worker starts, preserve the
+          // original error and retire it according to its own protocol.
+          if (this.#backendChoice !== 'auto' || cause.code !== 'ERR_OHOS_QEMU_CHILD_START' ||
+              this.#owner.nativeOwnerCreated || signal.aborted) throw cause;
+          const released = await this.#owner.dispose();
+          if (!released.resourcesRetired) throw cause;
+          this.#backendType = 'tinyemu';
+          this.#owner = undefined;
+        }
+      }
+      if (!result) {
+        const module = await this.#loadModule(); signal.throwIfAborted();
+        let manifest;
+        try { manifest = await module.loadLinuxInstallationManifest({ assetsDirectory: this.#assets }); }
+        catch (cause) { throw Object.assign(fail('ERR_OHOS_LINUX_ASSETS_UNAVAILABLE', 'Signed Linux assets are unavailable'), { cause }); }
+        signal.throwIfAborted();
+        this.#owner = module.createLinuxInstallationOwner({ ...this.#paths, manifest, exports: this.#exports, onProgress });
+        result = await this.#owner.install({ signal });
+      }
       this.#backend = result.backend; signal.throwIfAborted();
       if (this.#backend.state !== 'opened' || this.#backend.closed) throw fail('ERR_OHOS_LINUX_UNKNOWN', 'Guest opening did not remain valid');
       if (!this.#closing && this.#enabled) this.#phase = 'enabled';
@@ -207,6 +306,69 @@ export class LinuxControl {
       if (!this.#closing && !signal.aborted) this.#phase = cause.code === 'ERR_OHOS_LINUX_ASSETS_UNAVAILABLE' ? 'unavailable' : 'failed';
       throw cause;
     } finally { this.#installSettled = true; }
+  }
+
+  #manageQemu(body) {
+    if (!this.#qemuPackaged) throw fail('ERR_OHOS_QEMU_UNAVAILABLE', 'QEMU assets are unavailable', 503);
+    if (this.#closing || this.#enabled || this.#installPromise || this.#qemuTask || this.#disablePromise) {
+      throw fail('ERR_OHOS_LINUX_BUSY', 'Stop the VM before managing QEMU storage');
+    }
+    if (body.profile !== undefined && !plain(body.profile)) throw requestError('Invalid QEMU profile');
+    this.#qemuTask = (async () => {
+      if (body.action === 'updateQemuPackages') {
+        await this.#updateQemuPackages();
+        return this.status();
+      }
+      const { qemuStorage } = await import('./qemu/owner.mjs');
+      const storage = await qemuStorage(this.#paths);
+      try {
+        if (body.action === 'resizeQemuUser') await storage.resizeUser(body.sizeGiB);
+        else if (body.action === 'qemuFile') await this.#transferQemu(storage, body);
+        else if (body.profile !== undefined) await storage.writeProfile(body.profile);
+        this.#qemuProfile = storage.readProfile();
+      } finally { await storage.close(); }
+      return this.status();
+    })().finally(() => { this.#qemuTask = undefined; });
+    return this.#qemuTask;
+  }
+
+  async #updateQemuPackages() {
+    this.#qemuMaintenance = new AbortController();
+    const signal = AbortSignal.any([this.#qemuMaintenance.signal, AbortSignal.timeout(600_000)]);
+    const { QemuInstallationOwner } = await import('./qemu/owner.mjs');
+    const owner = new QemuInstallationOwner({
+      paths: this.#paths, assetsDirectory: this.#qemuAssets, exports: [], maintenance: true,
+      onProgress: event => this.#progressEvent(event), onProfile: profile => { this.#qemuProfile = profile; },
+    });
+    try {
+      const { backend } = await owner.install({ signal });
+      const job = backend.spawnPackageUpdate({ signal, env: this.#proxy.forRequest({}).environment });
+      job.stdout?.resume();
+      job.stderr?.resume();
+      if ((await job.done).exitCode !== 0) throw fail('ERR_OHOS_QEMU_UPDATE_FAILED', 'The guest package update failed');
+    } finally {
+      const result = await owner.dispose();
+      this.#qemuMaintenance = undefined;
+      if (!result.resourcesRetired) this.#recordUnknown(fail('ERR_OHOS_QEMU_RETIRE', 'Guest update did not retire'));
+    }
+  }
+
+  async #transferQemu(storage, body) {
+    if (typeof body.transfer !== 'string' ||
+        !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(body.transfer) ||
+        !['importSystem', 'importUser', 'exportSystem', 'exportUser', 'repairSystem', 'repairUser', 'kernel'].includes(body.operation)) {
+      throw requestError('Invalid QEMU file transfer');
+    }
+    const directory = join(dirname(this.#paths.directory), 'qemu-transfers', body.transfer);
+    if (!(await lstat(directory)).isDirectory() || await realpath(directory) !== directory) {
+      throw requestError('No authorized QEMU file transfer');
+    }
+    const disk = join(directory, 'disk');
+    const role = body.operation.endsWith('System') ? 'system' : 'user';
+    if (body.operation.startsWith('import')) await storage.importImage(role, disk, { replace: true });
+    else if (body.operation.startsWith('export')) await storage.exportImage(role, disk);
+    else if (body.operation.startsWith('repair')) await storage.recoverImage(role, disk);
+    else await storage.configureBoot({ kernel: disk, initrd: body.initrd === true ? join(directory, 'initrd') : undefined });
   }
   /**
    * The explicit 重新安装 Linux: deletes the retained instance, for one that
@@ -272,6 +434,9 @@ export class LinuxControl {
    * long-lived server holding it cannot queue every later command forever.
    */
   async spawnRouted(spec, { signal, label, waitMs = 10000, resumeMs = 120000 } = {}) {
+    signal?.throwIfAborted();
+    const onDemand = !this.#enabled && this.canRoute();
+    if (onDemand) this.#setEnabled(true);
     const resumeBy = performance.now() + resumeMs, busyBy = performance.now() + waitMs;
     for (;;) {
       signal?.throwIfAborted();
@@ -279,7 +444,7 @@ export class LinuxControl {
       if (status.admission && !busy) break;
       if (!status.enabled && !this.#closing) throw routed(127, 'ERR_OHOS_LINUX_DISABLED', `Linux 环境未开启：请在 ${settings} 中打开后重试。`);
       if (!status.admission) {
-        if (status.state === 'installing' && this.#owner?.bootMode === 'install') {
+        if (!onDemand && status.state === 'installing' && this.#owner?.bootMode === 'install') {
           throw routed(127, 'ERR_OHOS_LINUX_INSTALLING', `Linux 环境正在首次安装，完成后重试；进度见 ${settings}。`);
         }
         if (status.state !== 'installing' || performance.now() >= resumeBy) {
@@ -316,12 +481,14 @@ export class LinuxControl {
     if (this.#shutdownPromise) return this.#shutdownPromise;
     this.#closing = true; this.#enabled = false; this.#phase = 'stopping';
     this.#installAbort?.abort(fail('ABORT_ERR', 'Final Linux shutdown'));
+    this.#qemuMaintenance?.abort(fail('ABORT_ERR', 'Final Linux shutdown'));
     this.#shutdownPromise = (async () => {
       // Await the whole chain, including lazy module/manifest reads before an
       // owner exists. No-owner is safe only after those continuations ended.
       await this.#installPromise?.catch(() => {}); await this.#disablePromise;
       // A discard holds the root flock but no VM; let it finish before stopping.
       await this.#discardPromise?.catch(() => {});
+      await this.#qemuTask?.catch(() => {});
       try { await this.#drainJob(); } catch (cause) { this.#recordUnknown(cause); }
       if (this.#backend?.state === 'quarantined') this.#recordUnknown(fail('ERR_OHOS_LINUX_UNKNOWN', 'Guest transport failed'));
       this.#retirement = this.#owner ? retirement(await this.#owner.dispose()) : noOwner();
@@ -334,11 +501,25 @@ export class LinuxControl {
   }
 }
 
+const paths = linuxHostPaths();
+const qemuAssetsDirectory = fileURLToPath(new URL('./qemu-assets/', import.meta.url));
+let initialQemuProfile;
+let nativeTools;
+if (paths && existsSync(join(qemuAssetsDirectory, 'manifest.json'))) {
+  const { qemuStorageDirectory } = await import('./qemu/owner.mjs');
+  const { readStoredQemuProfile } = await import('./qemu-storage.mjs');
+  initialQemuProfile = await readStoredQemuProfile(qemuStorageDirectory(paths)).catch(() => undefined);
+}
+if (paths && existsSync(join(paths.nativeLibraryDirectory, 'libdsh_iec.so'))) {
+  ({ nativeToolStatus: nativeTools } = await import('../process/iec-native.mjs'));
+}
+
 let production;
 export function createLinuxControl() {
   if (!isMainThread) throw fail('ERR_OHOS_LINUX_OWNER', 'Only the application main thread owns Linux');
-  return production ??= new LinuxControl({ hostPaths: linuxHostPaths(),
-    assetsDirectory: fileURLToPath(new URL('./assets/', import.meta.url)) });
+  return production ??= new LinuxControl({ hostPaths: paths, initialQemuProfile, nativeTools,
+    assetsDirectory: fileURLToPath(new URL('./assets/', import.meta.url)),
+    qemuAssetsDirectory });
 }
 
 function readJson(req) {
@@ -372,7 +553,7 @@ export function registerLinuxControlRoutes(ctx, control) {
       else {
         // 202: accepted, may still be running. 200: discardRetained has finished.
         const body = await readJson(req), status = await control.command(body);
-        reply(body.action === 'discardRetained' ? 200 : 202, status);
+        reply(['discardRetained', 'configureQemu', 'resizeQemuUser', 'qemuFile', 'updateQemuPackages'].includes(body.action) ? 200 : 202, status);
       }
     } catch (cause) {
       const status = cause.status ?? (cause instanceof TypeError ? 400 : 409);

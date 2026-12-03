@@ -103,6 +103,24 @@ class AssetTests(unittest.TestCase):
                 self.assertEqual(composer.payload[PREFIX + name]['sha256'], sha(data))
             self.assertEqual(set(archive.namelist()), {'manifest.json'} | {'files/' + PREFIX + name for name in NAMES})
 
+    def test_only_verified_qemu_kernel_may_have_an_efi_header(self):
+        assets = self.root / 'qemu-assets'
+        assets.mkdir()
+        kernel = b'MZ' + bytes(54) + b'ARM\x64' + bytes(64)
+        system = b'QFI\xfb\0\0\0\x03' + bytes(96)
+        rows = {}
+        for name, data in [('kernel-aarch64.bin', kernel), ('system-alpine.qcow2', system)]:
+            (assets / name).write_bytes(data)
+            rows[name] = {'path': name, 'bytes': len(data), 'sha256': sha(data)}
+        (assets / 'manifest.json').write_text(json.dumps({'version': 1,
+            'kernel': rows['kernel-aarch64.bin'], 'systems': {'alpine': rows['system-alpine.qcow2']}}))
+        composer = self.compose.Composer(self.root / 'qemu-expanded')
+        receipt = self.compose.compose_linux_assets(composer, assets, qemu=True)
+        destination = receipt['directory'] + '/kernel-aarch64.bin'
+        self.assertEqual((composer.files / destination).read_bytes(), kernel)
+        with self.assertRaisesRegex(ValueError, 'Unclassified executable'):
+            composer.add(assets / 'kernel-aarch64.bin', assets, 'repository', destination)
+
     def test_publish_excludes_raw_intermediates_and_preserves_existing_destination(self):
         (self.assets / 'bootstrap.ext4').write_bytes(b'raw diagnostic image')
         output = self.root / 'published'
@@ -233,7 +251,7 @@ class HapStagingTests(unittest.TestCase):
             module_text = json.dumps({'module': {'abilities': [{'name': 'EntryAbility'}], 'requestPermissions': []}})
             (app / 'ohos/entry/src/main/module.json5').write_text(module_text)
             (app / 'ohos/build-profile.json5').write_text('{"app":{"signingConfigs":[]}}')
-            for name in ['build-hap.sh', 'hap-distribution.py']:
+            for name in ['build-hap.sh', 'hap-distribution.py', 'native_payloads.py']:
                 shutil.copy2(ROOT / 'tooling/ohos' / name, helpers / name)
             checker = ROOT / 'runtime/ohos/package/linux-assets.py'
             if checker.exists():

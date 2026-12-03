@@ -38,12 +38,27 @@ cp runtime/ohos/node/build-tools/package{,-lock}.json "$ESBUILD/"
 PROCESS=runtime/ohos/process
 NODE_PATH="$PREPARED/process/node_modules" "$NODE" "$PROCESS/build-rg-regex.mjs" "$ESBUILD"
 
+RUNTIME_OPTIONS=()
+if [[ -n "${DSH_OHOS_TINYEMU_ASSETS:-}" ]]; then
+  RUNTIME_OPTIONS+=(--linux-assets "$DSH_OHOS_TINYEMU_ASSETS")
+fi
+if [[ -n "${DSH_OHOS_QEMU_ASSETS:-}" || -n "${DSH_OHOS_QEMU_NOTICES:-}" ]]; then
+  RUNTIME_OPTIONS+=(--qemu-assets "${DSH_OHOS_QEMU_ASSETS:?QEMU needs boot assets}" \
+    --qemu-notices "${DSH_OHOS_QEMU_NOTICES:?QEMU needs its license notices}")
+fi
+if [[ -n "${DSH_OHOS_NATIVE_TOOL_NOTICES:-}" ]]; then
+  RUNTIME_OPTIONS+=(--native-tool-notices "$DSH_OHOS_NATIVE_TOOL_NOTICES")
+fi
+if [[ -n "${DSH_OHOS_NATIVE_TOOL_DATA:-}" ]]; then
+  RUNTIME_OPTIONS+=(--native-tool-data "$DSH_OHOS_NATIVE_TOOL_DATA")
+fi
+
 python3 -I -B runtime/ohos/package/compose-runtime.py --target ohos --node "$NODE" \
   --dsh-prefix "$PREPARED/dsh" --process-prefix "$PREPARED/process" \
   --target-report "$PREPARED/target-report.json" --prepared-inputs "$PREPARED/prepared-inputs.json" \
   --regex-artifact "$PROCESS/build/re2js-unicode.mjs" --esbuild-prefix "$ESBUILD" \
   --runtime-core app/ohos/entry/src/main/ets/runtime/RuntimeCore.ets \
-  --imports-report "$WORK/imports.json" --out "$WORK/composed"
+  --imports-report "$WORK/imports.json" --out "$WORK/composed" "${RUNTIME_OPTIONS[@]}"
 
 bash tooling/ohos/check-arkts.sh --sdk "$OHOS_SDK" --work "$WORK/arkts" --full --hms-stubs \
   --aot "$AOT" --native "$DSH_OHOS_NATIVE_LIBS" --node-headers "$DSH_NODE_HEADERS" \

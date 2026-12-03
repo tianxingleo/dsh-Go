@@ -12,23 +12,57 @@ const deferred=()=>{const value=Promise.withResolvers();value.promise.catch(()=>
 const argvValid=argv=>Array.isArray(argv)&&argv.length>0&&argv[0]&&argv.every(x=>typeof x==='string'&&!x.includes('\0'));
 const checkedMode=mode=>mode==='pipe'||mode==='ignore'||mode==='inherit'||(mode&&typeof mode==='object'&&Number.isSafeInteger(mode.maxBytes)&&mode.maxBytes>=0&&(!mode.spill||(Number.isSafeInteger(mode.spill.maxBytes)&&mode.spill.maxBytes>0)));
 const knownSignals=new Set(['SIGTERM','SIGKILL']);
+const terminalSignals=new Set(['SIGINT','SIGTERM','SIGKILL','SIGTSTP','SIGHUP']);
+const packageUpdateCommand='/usr/local/lib/dsh/package-update.sh';
 const inside=(root,path)=>path===root||path.startsWith(root+'/');
 const mountValid=item=>item&&typeof item.source==='string'&&typeof item.target==='string'&&isAbsolute(item.target)&&item.target!=='/'&&typeof item.readOnly==='boolean';
+const positiveInteger=value=>Number.isSafeInteger(value)&&value>0;
+const baseCapabilities=Object.freeze({confinement:Object.freeze([]),streamingStdin:true,workspaceLease:false,pty:false});
+const terminalCapabilities=Object.freeze({...baseCapabilities,pty:true});
+
+function terminalSize(cols, rows) {
+  if (![cols, rows].every(value => positiveInteger(value) && value <= 65535)) {
+    throw new TypeError('Invalid Linux terminal dimensions');
+  }
+  return { cols, rows };
+}
+
+function retireTerminalRequests(job, error) {
+  if (!job.terminal) return;
+  for (const { response } of job.terminal.pending.values()) response.reject(error);
+  job.terminal.pending.clear();
+}
+
+async function retireNativeSession(session) {
+  session.requestStop();
+  const native = await session.join();
+  if (!native.joined || native.retirementError !== false || ![-3, -4].includes(native.apiResult)
+    || (native.fdRetirement !== undefined && native.fdRetirement?.retired !== true)) {
+    throw failure('ERR_OHOS_LINUX_NATIVE_RELEASE', 'Native thread/drive/FD retirement did not confirm shutdown');
+  }
+  return {native};
+}
 
 export class LinuxRuntimeBackend {
-  capabilities=Object.freeze({confinement:Object.freeze([]),streamingStdin:true,workspaceLease:false,pty:false});
   live=new Set();closed=false;state='opening';
-  #exports;#mounts=false;#opened=deferred();#closedFrame=deferred();#jobs=new Map();#queue=[];#active;#nextJob=0;#session;#controller;#failure;#disposePromise;#guestClose=null;
-  constructor({nativeLibraryDirectory,configPath,epoch,temporaryRoot,exports=[],onSpillFailure=()=>{},closeTimeoutMs=10000}={},internals={}) {
+  #exports;#mounts=false;#pty=false;#maintenance=false;#opened=deferred();#closedFrame=deferred();#jobs=new Map();#queue=[];#active;#nextJob=0;#session;#retireSession;#controller;#failure;#disposePromise;#guestClose=null;
+  get terminalAvailable() { return this.#pty; }
+  get maintenanceAvailable() { return this.#maintenance&&this.state==='opened'; }
+  get capabilities() { return this.#pty?terminalCapabilities:baseCapabilities; }
+  constructor({nativeLibraryDirectory,configPath,epoch,temporaryRoot,exports=[],onSpillFailure=()=>{},closeTimeoutMs=10000,maintenance=false}={},internals={}) {
     if(typeof temporaryRoot!=='string'||!isAbsolute(temporaryRoot)||temporaryRoot.includes('\0')||!statSync(temporaryRoot).isDirectory())throw new TypeError('Linux collector root must be a trusted existing private directory');
-    if(typeof configPath!=='string'||!isAbsolute(configPath)||configPath.includes('\0')||!/^[a-f0-9]{64}$/.test(epoch))throw new TypeError('Trusted native config and private epoch are required');
+    if(!/^[a-f0-9]{64}$/.test(epoch))throw new TypeError('A private epoch is required');
+    if((configPath!==undefined||!internals.createSession)&&(typeof configPath!=='string'||!isAbsolute(configPath)||configPath.includes('\0')))throw new TypeError('Trusted native config is required');
     if(!Number.isFinite(closeTimeoutMs)||closeTimeoutMs<=0||closeTimeoutMs>2147483647)throw new TypeError('Invalid guest close timeout');
+    if(typeof maintenance!=='boolean'||(maintenance&&exports.length))throw new TypeError('Package maintenance requires no App exports');
+    this.#maintenance=maintenance;
     this.closeTimeoutMs=closeTimeoutMs;
     // Tags of the App directories this VM booted with; jobs may mount only these.
     this.#exports=new Set(exports);
     this.temporaryRoot=temporaryRoot;this.onSpillFailure=onSpillFailure;this.opened=this.#opened.promise;
-    // Explicit owner-only seam for protocol tests; never argv/env/SIM selected.
+    // The trusted owner selects the transport and its retirement barrier.
     const createSession=internals.createSession??(path=>loadLinuxNative({nativeLibraryDirectory}).create(path));
+    this.#retireSession=internals.retireSession??retireNativeSession;
     this.#session=createSession(configPath);
     this.#controller=new LinuxController(this.#session.socket,epoch);
     this.#controller.on('frame',frame=>this.#frame(frame));
@@ -40,23 +74,106 @@ export class LinuxRuntimeBackend {
   prepare(_argv,_policy,signal){signal?.throwIfAborted();throw failure('ERR_OHOS_BACKEND_CONFINEMENT','Linux guest does not yet provide authorized workspace mounts or read-only confinement; no execution ticket was issued');}
   async resolveExecutable(command,_env,signal){signal?.throwIfAborted();if(typeof command!=='string'||!command||command.includes('\0')||(!isAbsolute(command)&&command.includes('/')))throw new TypeError('Invalid guest command');return command;}
   async terminalEnvironment(signal){signal?.throwIfAborted();return {platform:'posix',defaultShell:'/bin/sh'};}
-  async spawnTerminal(){throw failure('ERR_OHOS_PTY_UNAVAILABLE','Linux PTY is not implemented');}
-  spawn(spec){
+  async spawnTerminal(spec) {
+    if (!this.#pty) throw failure('ERR_OHOS_PTY_UNAVAILABLE', 'This Linux guest has not enabled PTY');
+    const { cols, rows, terminalType, signal } = spec;
+    if (typeof terminalType !== 'string' || !terminalType || terminalType.includes('\0')) {
+      throw new TypeError('A NUL-free Linux terminal type is required');
+    }
+    const job = this.#spawn({ ...spec, env: { ...spec.env, TERM: terminalType },
+      stdio: { stdin: 'pipe', stdout: 'pipe', stderr: 'ignore' } }, terminalSize(cols, rows));
+    const { handle, terminal } = job;
+    await handle.started;
+    signal?.throwIfAborted();
+    signal?.removeEventListener('abort', handle.terminate);
+    return Object.freeze({
+      pid: terminal.pid,
+      output: handle.stdout,
+      done: handle.done,
+      async write(data) {
+        if (typeof data !== 'string') throw new TypeError('Linux terminal input must be text');
+        await new Promise((resolve, reject) => handle.stdin.write(data, error => error ? reject(error) : resolve()));
+        terminal.revision++;
+      },
+      resize: async (width, height) => { await this.#terminalRequest(job, 'terminal-resize', terminalSize(width, height)); },
+      inspectForeground: async () => {
+        const processGroupId = await this.#terminalRequest(job, 'terminal-inspect');
+        if (terminal.group !== processGroupId) { terminal.group = processGroupId; terminal.revision++; }
+        return processGroupId === null ? undefined : { processGroupId, inputWaiting: false };
+      },
+      inspectActivity: async () => ({ state: 'unknown', revision: terminal.revision }),
+      signalForeground: async name => {
+        if (!terminalSignals.has(name)) throw new TypeError('Unsupported Linux terminal signal');
+        const group = await this.#terminalRequest(job, 'terminal-signal', { signal: name });
+        terminal.revision++;
+        return group;
+      },
+      async terminate() {
+        if (!handle.stdout.listenerCount('data') && !handle.stdout.listenerCount('readable')) handle.stdout.resume();
+        handle.terminate();
+        await handle.done;
+      },
+    });
+  }
+  async #terminalRequest(job, operation, fields = {}) {
+    if (job.unknown) throw this.#failure;
+    if (job.complete || job.cancelRequested) throw failure('ERR_OHOS_GUEST_PTY_CLOSED', 'Linux terminal has exited');
+    const { terminal } = job;
+    if (terminal.pending.size >= 32) throw failure('ERR_OHOS_GUEST_PTY_BUSY', 'Linux terminal has pending control requests');
+    const request = ++terminal.sequence;
+    const response = deferred();
+    terminal.pending.set(request, { operation, response });
+    try { this.#controller.send(operation, { job: job.id, request, ...fields }); }
+    catch (error) { this.#quarantine(error); }
+    return response.promise;
+  }
+  #terminalReply(job, frame) {
+    const pending = job.terminal?.pending.get(frame.request);
+    if (!pending || (Object.hasOwn(frame, 'error') === Object.hasOwn(frame, 'value'))) {
+      throw failure('ERR_OHOS_LINUX_PROTOCOL', 'Unexpected Linux terminal reply');
+    }
+    if (Object.hasOwn(frame, 'error')) {
+      if (!positiveInteger(frame.error) || frame.error > 4095) {
+        throw failure('ERR_OHOS_LINUX_PROTOCOL', 'Invalid Linux terminal error');
+      }
+      const error = failure('ERR_OHOS_GUEST_PTY', 'Linux guest could not perform terminal operation');
+      error.errno = frame.error;
+      pending.response.reject(error);
+    } else {
+      const valid = pending.operation === 'terminal-resize' ? frame.value === null :
+        positiveInteger(frame.value) || (pending.operation === 'terminal-inspect' && frame.value === null);
+      if (!valid) throw failure('ERR_OHOS_LINUX_PROTOCOL', 'Invalid Linux terminal reply value');
+      pending.response.resolve(frame.value);
+    }
+    job.terminal.pending.delete(frame.request);
+  }
+  spawn(spec){return this.#spawn(spec).handle;}
+  spawnPackageUpdate({ signal, env, graceMs = 10000 } = {}) {
+    if(!this.maintenanceAvailable)throw failure('ERR_OHOS_QEMU_MAINTENANCE_MODE','This guest has not confirmed package maintenance');
+    const proxy = Object.fromEntries(Object.entries(env??{}).filter(([name, value]) =>
+      value!==undefined&&/^(?:http|https|all|no)_proxy$/i.test(name)));
+    return this.#spawn({ argv: [packageUpdateCommand], cwd: '/', signal, graceMs, env: proxy,
+      stdio: { stdin: 'ignore', stdout: { maxBytes: 65536 }, stderr: { maxBytes: 65536 } } }, undefined, true).handle;
+  }
+  #spawn(spec,terminal,maintenance=false){
     if(this.closed||this.#failure)throw this.#failure??failure('ERR_OHOS_PROCESS_CLOSED','Linux backend is closed');
+    if(maintenance!==this.#maintenance)throw failure('ERR_OHOS_QEMU_MAINTENANCE_MODE','This guest does not admit this operation in its current boot mode');
+    if(maintenance&&this.#nextJob!==0)throw failure('ERR_OHOS_QEMU_MAINTENANCE_USED','Package maintenance can run only once per isolated boot');
     if(!spec||!argvValid(spec.argv))throw new TypeError('argv must contain NUL-free strings');
     if(spec.policy!==undefined||spec.argv[0]==='/dsh-go/ohos/confined'||spec.argv[0]==='/dsh-go/ohos/linux/confined')throw failure('ERR_OHOS_BACKEND_CONFINEMENT','Linux cannot consume an unenforced workspace policy or ticket');
     const mounts=spec.mounts??[];
     if(!Array.isArray(mounts)||mounts.length>4||!mounts.every(item=>mountValid(item)&&this.#exports.has(item.tag))||(mounts.length&&!this.#mounts))throw failure('ERR_OHOS_LINUX_WORKSPACE_UNAVAILABLE','Guest mounts must name App directories this VM exported, and the guest must support them');
-    if(spec.cwd!=='/workspace'&&!mounts.some(item=>inside(item.target,spec.cwd)))throw failure('ERR_OHOS_LINUX_WORKSPACE_UNAVAILABLE','A host cwd must lie inside one of this job\'s App directory mounts; otherwise only the private guest /workspace is admitted');
+    if(!maintenance&&spec.cwd!=='/workspace'&&!mounts.some(item=>inside(item.target,spec.cwd)))throw failure('ERR_OHOS_LINUX_WORKSPACE_UNAVAILABLE','A host cwd must lie inside one of this job\'s App directory mounts; otherwise only the private guest /workspace is admitted');
     if(!Number.isFinite(spec.graceMs)||spec.graceMs<=0||spec.graceMs>2147483647)throw new TypeError('Invalid subprocess graceMs');
     spec.signal?.throwIfAborted();
     const io=spec.stdio;if(!io||io.control!==undefined||!checkedMode(io.stdout)||!checkedMode(io.stderr)||!(io.stdin==='pipe'||io.stdin==='ignore'||(io.stdin&&typeof io.stdin.data==='string')))throw failure('ERR_OHOS_LINUX_STDIO','Unsupported Linux stdio disposition');
-    const env={PATH:'/usr/bin:/bin',HOME:'/workspace',TMPDIR:'/tmp',LANG:'C.UTF-8',...spec.env};
+    const env=maintenance?spec.env:{PATH:'/usr/bin:/bin',HOME:'/workspace',TMPDIR:'/tmp',LANG:'C.UTF-8',...spec.env};
     for(const key of Object.keys(env)){if(env[key]===undefined){delete env[key];continue;}if(!key||key.includes('=')||key.includes('\0')||typeof env[key]!=='string'||env[key].includes('\0'))throw new TypeError('Invalid guest environment');}
-    const command={argv:[...spec.argv],cwd:spec.cwd,env,...(mounts.length?{mounts:mounts.map(({tag,source,target,readOnly})=>({tag,source,target,readOnly}))}:{})};
+    const command={argv:[...spec.argv],cwd:spec.cwd,env,...(terminal?{terminal}:{}),...(maintenance?{maintenance:true}:{}),...(mounts.length?{mounts:mounts.map(({tag,source,target,readOnly})=>({tag,source,target,readOnly}))}:{})};
     if(Buffer.byteLength(JSON.stringify(command))>60000)throw failure('ERR_OHOS_LINUX_ARGUMENTS','Guest start frame exceeds bound');
     if(this.#nextJob>=Number.MAX_SAFE_INTEGER)throw failure('ERR_OHOS_LINUX_PROTOCOL','Guest job identity exhausted');
     const job={id:++this.#nextJob,command,spec,wire:false,started:false,admitted:false,cancelRequested:false,complete:false,unknown:false,startedResult:deferred(),done:deferred(),gone:deferred(),outputs:{},collected:{}};
+    if(terminal)job.terminal={pid:undefined,sequence:0,pending:new Map(),revision:0,group:null};
     const send=(op,fields={},sent)=>this.#controller.send(op,{job:job.id,...fields},sent);
     job.input=new GuestInput({send,onFault:error=>this.#quarantine(error)});
     for(const label of ['stdout','stderr']){
@@ -68,7 +185,7 @@ export class LinuxRuntimeBackend {
       terminate:signal=>this.#cancel(job,typeof signal==='string'?signal:'SIGTERM'),
       waitForExit:async signal=>{if(job.unknown)throw this.#failure;if(job.complete)return true;if(signal?.aborted)return false;const interrupted=deferred();const abort=()=>interrupted.resolve(false);signal?.addEventListener('abort',abort,{once:true});try{return await Promise.race([job.gone.promise,interrupted.promise]);}finally{signal?.removeEventListener('abort',abort);}}};
     job.handle=handle;this.live.add(handle);this.#jobs.set(job.id,job);this.#queue.push(job);spec.signal?.addEventListener('abort',handle.terminate,{once:true});
-    queueMicrotask(()=>this.#next());return handle;
+    queueMicrotask(()=>this.#next());return job;
   }
   #next(){
     if(this.state!=='opened'||this.#active||this.closed)return;
@@ -89,7 +206,9 @@ export class LinuxRuntimeBackend {
     try{
       if(frame.kind==='opened'){
         if(this.state!=='opening'||frame.job!==null||frame.capabilities?.streamingStdin!==true||frame.capabilities?.pidNamespace!==true||frame.capabilities?.workspaceLease!==false)throw failure('ERR_OHOS_LINUX_PROTOCOL','Guest opened capability mismatch');
-        this.#mounts=frame.capabilities.mounts===true;this.state='opened';this.#opened.resolve();this.#next();return;
+        this.#mounts=frame.capabilities.mounts===true;this.#pty=frame.capabilities.pty===true;
+        if(this.#maintenance!==(frame.capabilities.maintenance===true)||(this.#maintenance&&(this.#mounts||this.#pty)))throw failure('ERR_OHOS_LINUX_PROTOCOL','Guest package maintenance capability mismatch');
+        this.state='opened';this.#opened.resolve();this.#next();return;
       }
       if(frame.kind==='closed'||frame.kind==='close-failed'){
         if(this.#controller.agentClosed||this.state!=='closing'||frame.job!==null||this.live.size||this.#active)throw failure('ERR_OHOS_LINUX_PROTOCOL','Guest closed before all job release facts');
@@ -105,7 +224,12 @@ export class LinuxRuntimeBackend {
       const job=this.#active;if(!job||frame.job!==job.id||job.complete||job.unknown)throw failure('ERR_OHOS_LINUX_PROTOCOL','Guest active job identity mismatch');
       if(frame.kind==='started'){if(job.started)throw failure('ERR_OHOS_LINUX_PROTOCOL','Duplicate job start');job.started=true;return;}
       if(!job.started)throw failure('ERR_OHOS_LINUX_PROTOCOL','Job event precedes start');
-      if(frame.kind==='admitted'){if(job.admitted)throw failure('ERR_OHOS_LINUX_PROTOCOL','Duplicate admission');job.admitted=true;job.startedResult.resolve();}
+      if(frame.kind==='admitted'){
+        if(job.admitted||job.terminal&&!positiveInteger(frame.pid))throw failure('ERR_OHOS_LINUX_PROTOCOL','Invalid or duplicate admission');
+        if(job.terminal)job.terminal.pid=frame.pid;
+        job.admitted=true;job.startedResult.resolve();
+      }
+      else if(frame.kind==='terminal-reply')this.#terminalReply(job,frame);
       else if(frame.kind==='data'){
         const stream=job.outputs[frame.stream];if(!stream||typeof frame.data!=='string'||frame.data.length>5464)throw failure('ERR_OHOS_LINUX_PROTOCOL','Invalid output frame');
         const bytes=Buffer.from(frame.data,'base64');if(bytes.toString('base64')!==frame.data)throw failure('ERR_OHOS_LINUX_PROTOCOL','Noncanonical output bytes');stream.data(offset(frame.offset),bytes);
@@ -127,6 +251,7 @@ export class LinuxRuntimeBackend {
     try{for(const collector of Object.values(job.collected))collector.seal();}catch(error){this.#quarantine(error);return;}
     clearTimeout(job.cancelTimer);job.complete=true;job.spec.signal?.removeEventListener('abort',job.handle.terminate);job.input.guestClosed=true;job.input.destroy();
     if(!job.admitted)job.startedResult.reject(failure('ERR_OHOS_NOT_STARTED','Guest command did not reach admission'));
+    retireTerminalRequests(job,failure('ERR_OHOS_GUEST_PTY_CLOSED','Linux terminal has exited'));
     for(const stream of Object.values(job.outputs)){if(!stream.eof){stream.eof=true;stream.pump();}}
     this.live.delete(job.handle);this.#jobs.delete(job.id);if(this.#active===job)this.#active=undefined;
     job.gone.resolve(true);job.done.resolve(outcome);queueMicrotask(()=>this.#next());
@@ -134,7 +259,7 @@ export class LinuxRuntimeBackend {
   #quarantine(cause){
     if(this.#failure)return;const error=failure('ERR_OHOS_LINUX_UNKNOWN','Guest completion/resource state is unknown; owner remains quarantined');error.cause=cause;
     this.#failure=error;this.closed=true;this.state='quarantined';this.#opened.reject(error);this.#closedFrame.reject(error);
-    for(const job of this.#jobs.values()){clearTimeout(job.cancelTimer);job.unknown=true;job.spec.signal?.removeEventListener('abort',job.handle.terminate);job.input.cancelled=true;job.input.destroy(error);for(const stream of Object.values(job.outputs))stream.fail(error);for(const collector of Object.values(job.collected)){try{collector.seal();}catch{}}job.startedResult.reject(error);job.done.reject(error);job.gone.reject(error);}
+    for(const job of this.#jobs.values()){clearTimeout(job.cancelTimer);job.unknown=true;job.spec.signal?.removeEventListener('abort',job.handle.terminate);job.input.cancelled=true;job.input.destroy(error);for(const stream of Object.values(job.outputs))stream.fail(error);for(const collector of Object.values(job.collected)){try{collector.seal();}catch{}}retireTerminalRequests(job,error);job.startedResult.reject(error);job.done.reject(error);job.gone.reject(error);}
     // Keep live jobs and the native owner as unresolved evidence. No synthetic
     // complete/closed or removal of caller workspace/spill roots.
     if(!this.#controller.failed)this.#controller.break(error);
@@ -147,13 +272,13 @@ export class LinuxRuntimeBackend {
         if(!failureDuringClose){if(this.state==='opening')throw failure('ERR_OHOS_LINUX_NOT_OPENED','Disposal requested before guest opening was confirmed');await this.opened;const jobs=[...this.#jobs.values()];for(const job of jobs){this.#cancel(job,'SIGTERM');for(const stream of Object.values(job.outputs))stream.disposeDrain();}
           await Promise.all(jobs.map(job=>job.gone.promise));this.state='closing';this.#controller.send('close');const timer=setTimeout(()=>this.#quarantine(failure('ERR_OHOS_LINUX_CLOSE_UNCONFIRMED','Guest close was not confirmed')),this.closeTimeoutMs);try{await this.#closedFrame.promise;}finally{clearTimeout(timer);}}
       }catch(error){failureDuringClose=error;}
-      this.#session.requestStop();let native;
-      try{native=await this.#session.join();if(!native.joined||native.retirementError!==false||![-3,-4].includes(native.apiResult)||(native.fdRetirement!==undefined&&native.fdRetirement?.retired!==true))throw failure('ERR_OHOS_LINUX_NATIVE_RELEASE','Native thread/drive/FD retirement did not confirm shutdown');}
+      let retirement;
+      try{retirement=await this.#retireSession(this.#session,!failureDuringClose);}
       catch(error){failureDuringClose??=error;}
       this.#session.socket.destroy();
       failureDuringClose??=this.#failure;
       if(failureDuringClose){this.#quarantine(failureDuringClose);throw this.#failure??failureDuringClose;}
-      this.state='closed';return {closed:true,guestClose:this.#guestClose,ownerQuarantined:true,native};
+      this.state='closed';return {closed:true,guestClose:this.#guestClose,ownerQuarantined:true,...retirement};
     })();this.#disposePromise.catch(()=>{});return this.#disposePromise;
   }
 }

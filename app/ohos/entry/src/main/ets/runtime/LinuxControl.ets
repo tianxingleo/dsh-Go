@@ -6,6 +6,12 @@ interface LinuxNativeRetirement { joined: boolean; retirementError: boolean | nu
 interface LinuxGuestClose { epoch: string; rootfsSync: boolean; syncMethod: string; syncScope: string; }
 export interface LinuxProxyConfiguration { mode: string; httpProxy?: string; httpsProxy?: string; noProxy?: string; }
 export interface LinuxProxyStatus { source: string; revision: number; httpConfigured: boolean; httpsConfigured: boolean; }
+interface QemuForward { hostPort: number; guestPort: number; }
+export interface QemuProfile {
+  distro?: string; jit?: string; cpus?: number; memoryMiB?: number; sizeGiB?: number;
+  network?: string; forwards?: QemuForward[]; rootDevice?: string; onDemand?: boolean;
+  executionStrategy?: string; shareWorkspace?: boolean;
+}
 interface LinuxJobProxyFact { proxyRevision?: number; }
 interface LinuxRetirement {
   resourcesRetired: boolean; filesRemoved: boolean; dataRetained: boolean;
@@ -20,6 +26,7 @@ export interface LinuxStatus {
   workspaceLease: boolean; restartRequired: boolean; shutdownComplete: boolean; nextRequestId: number;
   retirement: LinuxRetirement | null;
   proxy?: LinuxProxyStatus; job?: LinuxJobProxyFact | null;
+  backendType?: string | null;
 }
 export interface LinuxRunRequest {
   v: number; instanceId: string; attemptId: string; action: string; requestId: number;
@@ -28,6 +35,8 @@ export interface LinuxRunRequest {
 interface LinuxRequest {
   v: number; instanceId: string; attemptId: string | null; action: string; enabled?: boolean;
   proxy?: LinuxProxyConfiguration;
+  backend?: string; profile?: QemuProfile; sizeGiB?: number;
+  operation?: string; transfer?: string; initrd?: boolean;
 }
 interface LinuxErrorDetail { code: string; }
 interface LinuxErrorResponse { error: LinuxErrorDetail; }
@@ -88,7 +97,8 @@ function decodeStatus(text: string): LinuxStatus {
     if (retired.cleanCheckpoint !== undefined && typeof retired.cleanCheckpoint !== 'boolean') throw failure('ohos_linux_protocol');
     if (retired.cleanCheckpoint === true && (!value.persistentInstanceId || !retired.resourcesRetired || !retired.dataRetained || retired.filesRemoved ||
       close === undefined || close === null || native === null || !native.joined || native.retirementError !== false ||
-      (native.apiResult !== -3 && native.apiResult !== -4))) throw failure('ohos_linux_protocol');
+      (value.backendType === 'qemu' ? native.apiResult !== 0 :
+        (native.apiResult !== -3 && native.apiResult !== -4)))) throw failure('ohos_linux_protocol');
   }
   if (value.shutdownComplete && (retired === null || !retired.resourcesRetired ||
     (retired.native === null ? retired.ownerQuarantined : !retired.native.joined || retired.native.retirementError !== false))) {
@@ -174,11 +184,40 @@ export class LinuxControl {
 
   getStatus(baseUrl: string, token: string): Promise<string> { return this.exchange(baseUrl, token, null); }
 
-  async setEnabled(baseUrl: string, token: string, enabled: boolean): Promise<string> {
+  async setEnabled(baseUrl: string, token: string, enabled: boolean, backend?: string): Promise<string> {
     const current = decodeStatus(await this.getStatus(baseUrl, token));
     const request: LinuxRequest = { v: 1, instanceId: current.instanceId, attemptId: current.attemptId,
       action: 'setEnabled', enabled: enabled };
+    if (backend !== undefined) request.backend = backend;
     return this.exchange(baseUrl, token, JSON.stringify(request));
+  }
+
+  async configureQemu(baseUrl: string, token: string, profile?: QemuProfile): Promise<string> {
+    const current = decodeStatus(await this.getStatus(baseUrl, token));
+    const request: LinuxRequest = { v: 1, instanceId: current.instanceId, attemptId: current.attemptId,
+      action: 'configureQemu', profile: profile };
+    return this.exchange(baseUrl, token, JSON.stringify(request));
+  }
+
+  async resizeQemuUser(baseUrl: string, token: string, sizeGiB: number): Promise<string> {
+    const current = decodeStatus(await this.getStatus(baseUrl, token));
+    const request: LinuxRequest = { v: 1, instanceId: current.instanceId, attemptId: current.attemptId,
+      action: 'resizeQemuUser', sizeGiB: sizeGiB };
+    return this.exchange(baseUrl, token, JSON.stringify(request), 600000);
+  }
+
+  async qemuFile(baseUrl: string, token: string, operation: string, transfer: string, initrd: boolean): Promise<string> {
+    const current = decodeStatus(await this.getStatus(baseUrl, token));
+    const request: LinuxRequest = { v: 1, instanceId: current.instanceId, attemptId: current.attemptId,
+      action: 'qemuFile', operation: operation, transfer: transfer, initrd: initrd };
+    return this.exchange(baseUrl, token, JSON.stringify(request), 600000);
+  }
+
+  async updateQemuPackages(baseUrl: string, token: string): Promise<string> {
+    const current = decodeStatus(await this.getStatus(baseUrl, token));
+    const request: LinuxRequest = { v: 1, instanceId: current.instanceId, attemptId: current.attemptId,
+      action: 'updateQemuPackages' };
+    return this.exchange(baseUrl, token, JSON.stringify(request), 630000);
   }
 
   async setProxy(baseUrl: string, token: string, proxy: LinuxProxyConfiguration): Promise<string> {

@@ -70,26 +70,31 @@ def load_native_assets():
     return module
 
 
+def load_native_payloads():
+    spec = importlib.util.spec_from_file_location('native_payloads', ROOT / 'tooling/ohos/native_payloads.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def audit_library_inputs(hap, zipped, native, aot):
     """Check the packaged library set and input bytes before any SDK tool runs."""
     problems, entries = [], {info.filename: info for info in zipped.infolist()}
     # Optional libraries are admitted only by explicit native inputs.
-    python_pair = {'libdsh_python.so', 'libpython3.14.so'}
-    supplied = {name for name in python_pair if (native / name).is_file()}
-    optional = {name for name in ('libdsh_linux.so', 'libdsh_workspace_grants.so', 'libdsh_image_codec.so')
-                if (native / name).is_file()}
+    payloads = load_native_payloads()
+    optional, optional_problems = payloads.select(native)
+    supplied = optional & payloads.PYTHON
+    problems += optional_problems
     # The AOT's native assets, each only as its OH build from the native input directory.
     native_assets = load_native_assets()
     asset_sources, found = native_assets.plan(aot, native)
     problems += [f'AOT native assets: {item}' for item in found]
-    expected_libs = LIBS | (python_pair if supplied else set()) | optional | set(asset_sources)
-    if supplied and supplied != python_pair:
-        problems.append('Incomplete native Python input pair')
+    expected_libs = LIBS | optional | set(asset_sources)
     libs = {name[len(LIB_DIR):] for name in entries if name.startswith(LIB_DIR)}
     if libs != expected_libs:
         problems.append(f'libs: missing {sorted(expected_libs - libs)}, extra {sorted(libs - expected_libs)}')
     inputs = {name: native / name for name in ('libnode.so', 'libdsh_flock.so', 'libdsh_require_builtin.so')}
-    inputs.update({name: native / name for name in supplied | optional})
+    inputs.update({name: native / name for name in optional})
     inputs.update(asset_sources)
     inputs['libapp.so'] = aot / 'arm64-v8a/app.so'
     table = {}
@@ -241,10 +246,21 @@ def main():
         has_python = 'files/runtime/ohos/python/assets/manifest.json' in payload.namelist()
         if has_python != bool(supplied):
             problems.append('Python stdlib payload and native library pair must be enabled together')
+        iec_python = 'files/runtime/ohos/native-tools/python/'
+        iec_data = any(item.startswith(iec_python) for item in payload.namelist())
+        if iec_data != ('libdsh_iec_python.so' in libs) or (iec_data and any(
+                iec_python + name not in payload.namelist() for name in ('python312.zip', 'cacert.pem'))):
+            problems.append('IEC Python native modules, standard library and CA data must be enabled together')
         try:
             report['linuxAssets'] = linux_assets.verify_runtime_archive(payload, libs)
+            report['qemuAssets'] = linux_assets.verify_qemu_runtime_archive(payload, libs)
         except (ValueError, OSError, zipfile.BadZipFile) as error:
             problems.append(f'Packaged Linux assets: {error}')
+        for name, library in (('qemu', 'libdsh_qemu_host.so'), ('iec', 'libdsh_iec.so')):
+            prefix = f'files/runtime/ohos/licenses/{name}/'
+            included = any(item.startswith(prefix) for item in payload.namelist())
+            if included != (library in libs):
+                problems.append(f'{name} native payload and its license notices must be shipped together')
     if supplied:
         python_info = report['nativeSetAudit']['libraries'].get('libpython3.14.so', {})
         if any(name != 'libz.so' and name.startswith(('libssl.', 'libcrypto.', 'libffi.', 'libsqlite3.', 'libz.'))

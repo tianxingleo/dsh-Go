@@ -8,6 +8,10 @@
       "cppFlags": "",
       "abiFilters": ["arm64-v8a"]
     },
+    "nativeLib": {
+      // Keep the loadable segments of the validated, relinked native inputs intact.
+      "debugSymbol": { "strip": false }
+    },
     "resOptions": {
       // restool's default pattern drops every dotfile, and the runtime manifest lists 180.
       "ignoreResourcePattern": [".DS_Store"]

@@ -13,6 +13,7 @@ export interface HostOptions {
   env: Record<string, string>;
   // Selects only the fixed rescue profile; no caller-supplied argv or paths.
   safeMode?: boolean;
+  jitAuthorized?: boolean;
 }
 
 export interface HostState {

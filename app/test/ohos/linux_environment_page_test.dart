@@ -40,7 +40,7 @@ Map<String, Object?> _status([Map<String, Object?> extra = const {}]) => {
 OhosLinuxSnapshot _snapshot([Map<String, Object?> extra = const {}]) =>
     OhosLinuxSnapshot.fromWire(jsonEncode(_status(extra)));
 
-class _Runtime implements OhosLinuxRuntime {
+class _Runtime extends OhosLinuxRuntime {
   _Runtime(this.status);
   OhosLinuxSnapshot status;
   final calls = <String>[];

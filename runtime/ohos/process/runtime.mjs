@@ -274,7 +274,7 @@ export class VirtualSubprocessRuntime {
             workerEnv.DSH_GO_OHOS_SIM_PLATFORM = process.env.DSH_GO_OHOS_SIM_PLATFORM;
           }
           const nodeTask = name === 'node';
-          const linux = this.#linux();
+          const linux = this.#linux(policy);
           if (grant && (nodeTask || name === 'git')) throw Object.assign(new Error(
             'ERR_WORKSPACE_SCOPE_UNSUPPORTED: Node 脚本与 owned-git 尚未接入目录租约'), { code: 'ERR_WORKSPACE_SCOPE_UNSUPPORTED' });
           let worker;

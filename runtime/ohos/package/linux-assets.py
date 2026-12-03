@@ -14,11 +14,15 @@ from pathlib import Path
 import re
 import shutil
 import stat
+import struct
 import tempfile
 import zipfile
 import zlib
 
 DIRECTORY = 'runtime/ohos/linux/assets'
+QEMU_DIRECTORY = 'runtime/ohos/linux/qemu-assets'
+QEMU_SYSTEMS = {'alpine', 'ubuntu-24.04', 'debian-12'}
+QEMU_LIBRARY = 'libdsh_qemu_host.so'
 ASSETS = {'bios': 'bbl64.bin', 'kernel': 'kernel-riscv64.bin', 'tools': 'tools.block',
           'bootstrap': 'bootstrap.ext4.gz', 'empty': 'empty.ext4.gz'}
 NAMES = ('install-manifest.json', *ASSETS.values())
@@ -189,18 +193,108 @@ def verify_runtime_archive(bundle, native_libraries):
     return receipt(manifest, data)
 
 
+def parse_qemu_manifest(data):
+    if not 0 < len(data) <= MAX_MANIFEST:
+        raise ValueError('QEMU boot manifest exceeds its size limit')
+    value = json.loads(data, object_pairs_hook=unique_object)
+    if not isinstance(value, dict) or set(value) != {'version', 'kernel', 'systems'} or type(value['version']) is not int or value['version'] != 1:
+        raise ValueError('QEMU boot manifest has an unsupported shape')
+    systems = value['systems']
+    if not isinstance(systems, dict) or 'alpine' not in systems or not set(systems) <= QEMU_SYSTEMS:
+        raise ValueError('QEMU boot manifest requires Alpine and only recognizes fixed system names')
+    files = {'kernel-aarch64.bin': value['kernel']}
+    files.update({f'system-{name}.qcow2': record for name, record in systems.items()})
+    for name, row in files.items():
+        if not isinstance(row, dict) or set(row) != {'path', 'bytes', 'sha256'} or row['path'] != name or \
+                not positive_size(row['bytes']) or not valid_hash(row['sha256']):
+            raise ValueError(f'Invalid QEMU boot asset record: {name}')
+    return files
+
+
+def check_qemu_file(stream, name, row):
+    header = stream.read(104)
+    if name == 'kernel-aarch64.bin':
+        if header[56:60] != b'ARM\x64':
+            raise ValueError('QEMU boot kernel is not an ARM64 Linux Image')
+    else:
+        if len(header) != 104 or header[:4] != b'QFI\xfb':
+            raise ValueError(f'Invalid QEMU system disk header: {name}')
+        version, = struct.unpack_from('>I', header, 4)
+        external = version == 3 and struct.unpack_from('>Q', header, 72)[0] & 4
+        if version not in (2, 3) or any(header[8:20]) or any(header[32:36]) or external:
+            raise ValueError(f'QEMU system disk must use standalone, unencrypted QCOW2: {name}')
+    stream.seek(0)
+    check_stream(stream, row)
+
+
+def qemu_receipt(files, data):
+    return {'directory': QEMU_DIRECTORY, 'files': [
+        {'path': 'manifest.json', 'size': len(data), 'sha256': hashlib.sha256(data).hexdigest()},
+        *({'path': name, 'size': row['bytes'], 'sha256': row['sha256']} for name, row in sorted(files.items())),
+    ]}
+
+
+def verify_qemu_assets(directory):
+    directory = Path(directory)
+    if not stat.S_ISDIR(directory.lstat().st_mode):
+        raise ValueError('QEMU assets input must be a real directory')
+    with open_regular(directory / 'manifest.json', MAX_MANIFEST) as source:
+        data = source.read(MAX_MANIFEST + 1)
+    files = parse_qemu_manifest(data)
+    if {path.name for path in directory.iterdir()} != {*files, 'manifest.json'}:
+        raise ValueError('QEMU assets directory contents differ from its manifest')
+    for name, row in files.items():
+        with open_regular(directory / name) as source:
+            check_qemu_file(source, name, row)
+    return qemu_receipt(files, data)
+
+
+def verify_qemu_runtime_archive(bundle, native_libraries):
+    root = 'files/' + QEMU_DIRECTORY
+    entries = [entry for entry in bundle.infolist()
+               if entry.filename == root or entry.filename.startswith(root + '/')]
+    if not entries:
+        if QEMU_LIBRARY in native_libraries:
+            raise ValueError('QEMU native group requires boot assets')
+        return None
+    if QEMU_LIBRARY not in native_libraries:
+        raise ValueError('QEMU boot assets require the QEMU native group')
+    actual = {}
+    for entry in entries:
+        relative = entry.filename.removeprefix(root + '/')
+        mode = (entry.external_attr >> 16) & 0xffff
+        if relative in actual or '/' in relative or entry.is_dir() or \
+                stat.S_IFMT(mode) not in (0, stat.S_IFREG) or entry.flag_bits & 1:
+            raise ValueError('QEMU boot assets must be distinct regular unencrypted files')
+        actual[relative] = entry
+    manifest = actual.get('manifest.json')
+    if manifest is None or not 0 < manifest.file_size <= MAX_MANIFEST:
+        raise ValueError('QEMU boot assets have no bounded manifest')
+    data = bundle.read(manifest)
+    files = parse_qemu_manifest(data)
+    if set(actual) != {*files, 'manifest.json'}:
+        raise ValueError('Packaged QEMU assets differ from the boot manifest')
+    for name, row in files.items():
+        if actual[name].file_size != row['bytes']:
+            raise ValueError(f'Packaged QEMU asset size differs from the boot manifest: {name}')
+        with bundle.open(actual[name]) as source:
+            check_qemu_file(source, name, row)
+    return qemu_receipt(files, data)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--runtime-zip', type=Path, required=True)
     parser.add_argument('--native-directory', type=Path, required=True)
     args = parser.parse_args()
-    libraries = {'libdsh_linux.so'} if (args.native_directory / 'libdsh_linux.so').is_file() else set()
+    libraries = {name for name in ('libdsh_linux.so', QEMU_LIBRARY) if (args.native_directory / name).is_file()}
     try:
         with zipfile.ZipFile(args.runtime_zip) as bundle:
             result = verify_runtime_archive(bundle, libraries)
+            qemu = verify_qemu_runtime_archive(bundle, libraries)
     except (ValueError, OSError, zipfile.BadZipFile) as error:
         parser.exit(1, f'Linux assets validation failed: {error}\n')
-    print(json.dumps({'linuxAssets': result}, sort_keys=True))
+    print(json.dumps({'linuxAssets': result, 'qemuAssets': qemu}, sort_keys=True))
 
 
 if __name__ == '__main__':

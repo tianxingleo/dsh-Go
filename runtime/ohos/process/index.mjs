@@ -1,8 +1,11 @@
 import { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess';
+import { OutputCollector } from '@deepseek-ai/dsh-subprocess-local/output';
 import { CommandRouter, bindPluginCommands } from './command-router.mjs';
 import { createChildProcessFacade } from './plugin-process.mjs';
 import { createLinuxCommandBackend } from './linux-backend.mjs';
 import { createLinuxControl, registerLinuxControlRoutes } from '../linux/control.mjs';
+import { createIecBackend } from './iec-backend.mjs';
+import { loadNativeIecBridge } from './iec-native.mjs';
 
 export default class OhSubprocessRuntime extends SubprocessRuntime {
   constructor(ctx, config = {}) {
@@ -10,9 +13,18 @@ export default class OhSubprocessRuntime extends SubprocessRuntime {
     super(ctx);
     const onSpillFailure = error => ctx.logger.error('鸿蒙虚拟进程无法保留完整输出', error);
     this.linux = createLinuxControl();
-    // Agent and plugin commands such as gh, python3 and pip run in the App's Linux.
-    this.backend = new CommandRouter({ ...config, onSpillFailure },
-      { linux: roots => createLinuxCommandBackend({ control: this.linux, ...roots, onSpillFailure }) });
+    const nativeTools = loadNativeIecBridge();
+    this.backend = new CommandRouter({ ...config, onSpillFailure }, {
+      linux: roots => createLinuxCommandBackend({ control: this.linux, ...roots, onSpillFailure }),
+      executionStrategy: () => this.linux.executionStrategy?.() ?? 'auto',
+      iec: nativeTools && (temporaryRoot => createIecBackend({
+        bridge: nativeTools,
+        createCollector: (mode, label) => new OutputCollector(mode.maxBytes, label, mode.spill && {
+          maxBytes: mode.spill.maxBytes, dir: temporaryRoot, onFailure: onSpillFailure,
+        }),
+        concurrency: 1,
+      })),
+    });
     this.pluginProcess = createChildProcessFacade(spec => this.backend.spawnPlugin(spec));
     this.capabilities = this.backend.capabilities;
     ctx.inject(['webServer'], webCtx => registerLinuxControlRoutes(webCtx, this.linux));

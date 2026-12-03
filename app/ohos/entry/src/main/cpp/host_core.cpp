@@ -2,6 +2,7 @@
 
 #include <fcntl.h>
 #include <poll.h>
+#include <sys/mman.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -16,6 +17,19 @@ namespace dsh {
 namespace {
 constexpr size_t kMaximumLine = 16384;
 constexpr size_t kMaximumEvents = 512;
+
+#if defined(__OHOS__)
+bool V8ExecutableMemoryAllowed() {
+  const long size = sysconf(_SC_PAGESIZE);
+  if (size <= 0) return false;
+  void* page = mmap(nullptr, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (page == MAP_FAILED) return false;
+  const bool allowed = mprotect(page, size, PROT_READ | PROT_WRITE | PROT_EXEC) == 0 &&
+      mprotect(page, size, PROT_READ | PROT_EXEC) == 0;
+  munmap(page, size);
+  return allowed;
+}
+#endif
 
 void Require(bool value, const char* code, const char* message) {
   if (!value) throw HostError(code, message);
@@ -368,7 +382,13 @@ void Host::Run(HostOptions options, StartNode start_node) {
       environment.Set("DSH_GO_OHOS_NATIVE_LIBRARY_DIR", options.native_library_dir);
       environment.Set("DSH_GO_OHOS_LINUX_DIRECTORY", options.linux_directory);
       environment.Set("DSH_PERMISSION_MODE", mode);
-      std::vector<std::string> argv{"dsh-node", "--jitless", "--import",
+      bool node_jit = false;
+#if defined(__OHOS__)
+      const bool jit_authorized = options.jit_authorized && !options.safe_mode;
+      node_jit = jit_authorized && V8ExecutableMemoryAllowed();
+      environment.Set("DSH_GO_OHOS_JIT_AUTHORIZED", jit_authorized ? "1" : "0");
+#endif
+      std::vector<std::string> argv{"dsh-node", node_jit ? "--no-jitless" : "--jitless", "--import",
         File(options.runtime_root, "runtime/ohos/preload.mjs"),
         File(options.runtime_root, "node_modules/@deepseek-ai/dsh/lib/bin.js")};
       if (options.safe_mode) {
