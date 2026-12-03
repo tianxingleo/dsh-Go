@@ -79,6 +79,17 @@ void main() {
     expect(await _pixels(tester), equals(c));
   });
 
+  for (final state in [OrbState.breathing, OrbState.solving]) {
+    testWidgets('the 18px ${state.name} chat indicator changes between frames', (tester) async {
+      await tester.pumpWidget(_host(ThinkingOrb(state: state, size: OrbSize.px20, displaySize: 18)));
+      await tester.pump(const Duration(milliseconds: 16));
+      final first = await _pixels(tester);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(_inked(first), greaterThan(0));
+      expect(await _pixels(tester), isNot(equals(first)));
+    });
+  }
+
   testWidgets('paused, frozen and hidden orbs stop their ticker', (tester) async {
     await tester.pumpWidget(_host(const ThinkingOrb(paused: true)));
     expect(tester.binding.transientCallbackCount, 0);
