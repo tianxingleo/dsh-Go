@@ -1,6 +1,5 @@
-import 'dart:typed_data';
-
 import 'package:dsh_app/ui/chat/preview/document_viewer_bundle.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 

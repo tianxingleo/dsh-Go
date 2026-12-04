@@ -1,5 +1,4 @@
-import 'dart:typed_data';
-
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 /// The offline PDF/DOCX renderer bundle, as shipped in the app assets
