@@ -75,8 +75,9 @@ class _DocumentPreviewState extends ConsumerState<_DocumentPreview> {
       }
       _server = server;
       await _open();
-    } catch (error) {
-      if (mounted) setState(() => _error = error);
+    } catch (error, stack) {
+      // TEMP-PROBE(ohos-preview): keep the stack. Remove before merging.
+      if (mounted) setState(() => _error = _ProbeError(error, stack));
     }
   }
 

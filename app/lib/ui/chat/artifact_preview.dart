@@ -250,8 +250,30 @@ Future<Artifact> _absolute(WidgetRef ref, String sessionId, Artifact artifact) a
   );
 }
 
+/// TEMP-PROBE(ohos-preview): carries the stack of a preview failure so one
+/// screenshot names the throwing line. Remove before merging.
+class _ProbeError implements Exception {
+  const _ProbeError(this.error, this.stack);
+
+  final Object error;
+  final StackTrace stack;
+
+  @override
+  String toString() => '$error';
+}
+
 /// A preview failure in words, and whether it is about the file itself.
 ({String title, String? message, _Fix fix}) _problemOf(Object error) {
+  if (error is _ProbeError) {
+    final inner = _problemOf(error.error);
+    final trace = error.stack.toString();
+    final head = trace.length > 900 ? trace.substring(0, 900) : trace;
+    return (
+      title: inner.title,
+      message: '[${error.error.runtimeType}] ${inner.message ?? inner.title} :: $head',
+      fix: inner.fix,
+    );
+  }
   if (error is DocumentViewerError) {
     return (title: appL10n.viewArtifactOpenFailed, message: error.detail, fix: _Fix.open);
   }
@@ -1491,9 +1513,9 @@ class _PdfPreviewState extends ConsumerState<_PdfPreview> {
         _error = null;
         _shown++;
       });
-    } catch (error) {
+    } catch (error, stack) {
       if (!mounted || token != _token) return;
-      if (_file == null) setState(() => _error = error);
+      if (_file == null) setState(() => _error = _ProbeError(error, stack));
     }
   }
 
