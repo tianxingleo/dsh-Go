@@ -33,3 +33,31 @@ dsh-Go 的 Release 发布后，`ohos-release-dispatch.yml` 把发布事件对应
 ## 首次验收
 
 在私有仓手动运行 `Build unsigned dsh-Go HarmonyOS HAP`，填写 dsh-Go 最新主线的完整提交 SHA。确认 macOS 和 Linux 两个任务都成功，并下载对应 SHA 的 HAP。按 [设备文档](../../../docs/design/harmonyos/first-device.md) 签名、安装并启动。首跑成功后，再从公共仓手动触发派单流程核对自动链路，无需预先发新版本。
+
+## 本地快速组装（复用原生库）
+
+公有 runner 每次都是空机器，从零编原生工具链约 3.5 小时。但原生库只有版本钉变化时才需要重编：日常的应用层改动（Dart、ArkTS、文案）根本不碰原生代码。本地 Linux（实测为 WSL2 Ubuntu）备好料后，常规出包只需云端 AOT（约 40 分钟）加本地组装（约 1 小时）。
+
+| 输入 | 何时重做 | 来源 |
+| --- | --- | --- |
+| Dart AOT（`unsigned-hap-aot-*`） | 每次改动 | `ohos-unsigned-hap.yml` 的 macOS 作业 |
+| 原生库集（`unsigned-hap-native-*`，含 `libnode.so`、`libdsh_flock.so`、`libdsh_require_builtin.so`、`libsqlite3.so`） | 下述版本钉变化时 | 同流水线的 Linux 工具链作业，备好后长期复用 |
+| SDK、Node 头、宿主 Node | 同上 | `setup-local-builder.sh`（钉死的公开地址，一遍备好） |
+| 仓库检出 | 每次改动 | 打包的提交 |
+
+复用原生库集的前提是版本钉一致：`runtime/ohos/node/node24-ohos-pins.json`、`runtime/ohos/native/loader/source-pins.json`、`runtime/ohos/node/napi-rename.h`、`runtime/ohos/package/composition.json` 的 Node 版本、SDK 版本（26.0.0.38）、SQLite 归档（`build-sqlite.py` 内钉住的 SHA）。拿不准就让流水线全量跑一遍，以新产物为准；组装时的 ELF 审计只认一致性，不认来源。
+
+步骤（`DSH_LOCAL_ROOT` 默认 `$HOME/dsh-hap`，改过就全程保持一致）：
+
+```bash
+# 一遍备好本机（约 30 分钟，主要是下 SDK）。
+bash tooling/ohos/ci/setup-local-builder.sh
+# 每次出包：取云端产物，组装。
+gh run download <run-id> --name unsigned-hap-aot-<sha> --dir /tmp/hap/aot
+gh run download <run-id> --name unsigned-hap-native-<sha> --dir /tmp/hap/native
+bash tooling/ohos/ci/assemble-local-hap.sh /tmp/hap/aot /tmp/hap/native /tmp/hap/dsh-go-unsigned.hap
+```
+
+`assemble-local-hap.sh` 从脚本所在位置推导仓库根，在检出里跑也行，从归档解开的树里跑也行；工作目录固定，可断点重跑（npm 与下载缓存保留）。它和 Actions 流水线用同一组选项：不带 TinyEMU 后端（`--without-linux`，终端 Linux 子系统功能不可用）、不带图片库。成功以 `audit-hap: OK` 为准，再抽查包内 `resources/rawfile/dsh-document-viewer.zip` 与 `libapp.so` 是否为本次 AOT。
+
+WSL 实测注意点：仓库树必须是 LF 换行（`git -c core.autocrlf=false archive` 打包，或检出时关掉转换；嵌套补丁已有 `.gitattributes` 保护）；工作区放 WSL 文件系统内，不要放 `/mnt` 下；脚本在 Python 3.12 钉住，3.14 实测通过，遇错先回 3.12 再查。
