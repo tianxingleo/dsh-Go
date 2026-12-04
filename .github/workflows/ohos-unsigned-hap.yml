@@ -438,17 +438,17 @@ jobs:
           cd -- "$GITHUB_WORKSPACE"
           loader="$root/loader-source"
           mkdir -- "$loader"
-          python3 - runtime/ohos/native/loader/source-pins.json "$loader" <<'PY'
-          import hashlib, json, sys, tarfile, urllib.request
-          pins, out = sys.argv[1], sys.argv[2]
-          upstream = json.load(open(pins, encoding='utf-8'))['upstream']
-          archive, digest = upstream['archiveURL'], upstream['archiveSHA256']
-          data = urllib.request.urlopen(archive).read()
-          if hashlib.sha256(data).hexdigest() != digest:
-              sys.exit('loader archive hash mismatch')
-          with tarfile.open(fileobj=__import__('io').BytesIO(data)) as bundle:
-              bundle.extractall(out)
-          PY
+          loader_url="$(python3 -c 'import json; print(json.load(open("runtime/ohos/native/loader/source-pins.json", encoding="utf-8"))["upstream"]["archiveURL"])')"
+          loader_sha="$(python3 -c 'import json; print(json.load(open("runtime/ohos/native/loader/source-pins.json", encoding="utf-8"))["upstream"]["archiveSHA256"])')"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --retry 2 --connect-timeout 20 --max-time 300 \
+            --output "$root/loader.tar.gz" "$loader_url"
+          (cd -- "$root" && echo "$loader_sha  loader.tar.gz" | sha256sum --check)
+          # codeload wraps the tree in one top-level directory; drop it so the
+          # pinned packages/ tree is the source root the build expects.
+          tar -xzf "$root/loader.tar.gz" -C "$loader" --strip-components=1
+          rm -- "$root/loader.tar.gz"
+          test -f "$loader/packages/native/src/backend_config.h"
           # The pinned SQLite amalgamation comes from sqlite.org; the build
           # script checks its hash, and the Dart package version against the lock.
           amal="$root/sqlite-amalgamation-3540100.zip"
