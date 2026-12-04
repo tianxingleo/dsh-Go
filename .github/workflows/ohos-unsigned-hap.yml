@@ -558,8 +558,8 @@ jobs:
             test -n "$member" || { echo "no $part member:"; tar -tzf ohos-sdk.tar.gz | head -50; exit 1; }
             echo "extracting $member"
             tar -xOzf ohos-sdk.tar.gz "$member" > "$part.zip"
-            mkdir -- "$sdk/$part"
-            unzip -q "$part.zip" -d "$sdk/$part"
+            # Each part zip already carries its top-level directory.
+            unzip -q "$part.zip" -d "$sdk"
           done
           rm -- ohos-sdk.tar.gz ets.zip js.zip native.zip toolchains.zip
           python3 - "$sdk/ets/oh-uni-package.json" <<'PY'
@@ -583,8 +583,10 @@ jobs:
           echo '4f5379796280cdaeb0c2f358fd04b6a16cc4fb7dfa83b5a8c91a9d963b435231  node.tar.xz' | sha256sum --check
           tar -xJf node.tar.xz -C node-source --strip-components=1
           rm -- node.tar.xz
-          test -f node-source/include/node/node_api.h
-          echo "DSH_NODE_HEADERS=$headers/node-source/include/node" >> "$GITHUB_ENV"
+          # The pristine source has no include/ tree; the packager accepts the
+          # src directory (build-hap.sh documents both forms).
+          test -f node-source/src/node_api.h
+          echo "DSH_NODE_HEADERS=$headers/node-source/src" >> "$GITHUB_ENV"
       - name: Compose the runtime and build the unsigned HAP
         id: build
         run: |
