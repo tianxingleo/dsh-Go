@@ -1,9 +1,21 @@
 const target = document.getElementById('document');
 const format = new URLSearchParams(location.search).get('format');
 
+function short(error) {
+  const text = (error && error.message) || String(error);
+  return String(text).split('\n')[0].slice(0, 160);
+}
+
 function report(status) {
   target.dataset.status = status;
   window.DshDocumentViewer?.postMessage(status);
+}
+
+// Failures carry their stage so the app can say where rendering stopped:
+// report('failed:' + ...) with stage[, detail].
+function fail(stage, error) {
+  const detail = short(error);
+  throw new Error(detail ? stage + ':' + detail : stage);
 }
 
 function loadScript(path) {
@@ -17,36 +29,48 @@ function loadScript(path) {
 }
 
 async function showWord(data) {
-  await loadScript('jszip.min.js');
-  await loadScript('docx-preview.min.js');
+  try {
+    await loadScript('jszip.min.js');
+  } catch (error) { fail('jszip', error); }
+  try {
+    await loadScript('docx-preview.min.js');
+  } catch (error) { fail('docx-lib', error); }
   // The containing WebView blocks navigation too, including links in files.
   target.addEventListener('click', (event) => {
     if (event.target.closest('a')) event.preventDefault();
   });
-  await window.docx.renderAsync(data, target, null, {
-    className: 'word-page',
-    inWrapper: false,
-    ignoreWidth: true,
-    ignoreHeight: true,
-    breakPages: false,
-    renderAltChunks: false,
-  });
+  try {
+    await window.docx.renderAsync(data, target, null, {
+      className: 'word-page',
+      inWrapper: false,
+      ignoreWidth: true,
+      ignoreHeight: true,
+      breakPages: false,
+      renderAltChunks: false,
+    });
+  } catch (error) { fail('docx', error); }
 }
 
 async function showPdf(data) {
-  const pdfjs = await import('./pdfjs/legacy/build/pdf.mjs');
+  let pdfjs;
+  try {
+    pdfjs = await import('./pdfjs/legacy/build/pdf.mjs');
+  } catch (error) { fail('pdf-import', error); }
   const asset = (path) => new URL(`pdfjs/${path}`, document.baseURI).href;
-  pdfjs.GlobalWorkerOptions.workerSrc = asset('legacy/build/pdf.worker.mjs');
-  const pdf = await pdfjs.getDocument({
-    data,
-    cMapUrl: asset('cmaps/'),
-    cMapPacked: true,
-    standardFontDataUrl: asset('standard_fonts/'),
-    wasmUrl: asset('wasm/'),
-    isEvalSupported: false,
-  }).promise;
-  const first = await pdf.getPage(1);
-  const firstSize = first.getViewport({ scale: 1 });
+  try {
+    pdfjs.GlobalWorkerOptions.workerSrc = asset('legacy/build/pdf.worker.mjs');
+  } catch (error) { fail('pdf-worker', error); }
+  let pdf;
+  try {
+    pdf = await pdfjs.getDocument({
+      data,
+      cMapUrl: asset('cmaps/'),
+      cMapPacked: true,
+      standardFontDataUrl: asset('standard_fonts/'),
+      wasmUrl: asset('wasm/'),
+      isEvalSupported: false,
+    }).promise;
+  } catch (error) { fail('pdf-open', error); }
 
   async function render(slot, page) {
     const original = page.getViewport({ scale: 1 });
@@ -62,7 +86,12 @@ async function showPdf(data) {
 
   const firstSlot = document.createElement('section');
   target.append(firstSlot);
-  await render(firstSlot, first);
+  let firstSize;
+  try {
+    const first = await pdf.getPage(1);
+    firstSize = first.getViewport({ scale: 1 });
+    await render(firstSlot, first);
+  } catch (error) { fail('pdf-first', error); }
   // Keep canvases only near the viewport so a long report does not retain
   // a full-resolution bitmap for every page.
   const observer = new IntersectionObserver(async (entries) => {
@@ -76,8 +105,8 @@ async function showPdf(data) {
       try {
         const pending = await pdf.getPage(Number(slot.dataset.page));
         if (slot.dataset.visible === 'true') await render(slot, pending);
-      } catch (_) {
-        report('failed');
+      } catch (error) {
+        report('failed:pdf-page:' + short(error));
       }
     }
   }, { rootMargin: '600px' });
@@ -91,16 +120,23 @@ async function showPdf(data) {
 }
 
 async function start() {
-  target.classList.add(format);
-  const response = await fetch('document');
-  if (!response.ok) throw new Error('Document unavailable');
-  const data = await response.arrayBuffer();
-  if (format === 'pdf') {
-    await showPdf(data);
-  } else {
-    await showWord(data);
+  try {
+    target.classList.add(format);
+    let response;
+    try {
+      response = await fetch('document');
+    } catch (error) { fail('fetch', error); }
+    if (!response.ok) fail('fetch-http', new Error(String(response.status)));
+    const data = await response.arrayBuffer();
+    if (format === 'pdf') {
+      await showPdf(data);
+    } else {
+      await showWord(data);
+    }
+    report('ready');
+  } catch (error) {
+    report('failed:' + short(error));
   }
-  report('ready');
 }
 
-start().catch(() => report('failed'));
+start();

@@ -252,6 +252,9 @@ Future<Artifact> _absolute(WidgetRef ref, String sessionId, Artifact artifact) a
 
 /// A preview failure in words, and whether it is about the file itself.
 ({String title, String? message, _Fix fix}) _problemOf(Object error) {
+  if (error is DocumentViewerError) {
+    return (title: appL10n.viewArtifactOpenFailed, message: error.detail, fix: _Fix.open);
+  }
   final code = switch (error) {
     ImageSnapshotMissing() => 'missing',
     ImageSnapshotTooLarge() => 'snapshot-too-large',
@@ -264,7 +267,8 @@ Future<Artifact> _absolute(WidgetRef ref, String sessionId, Artifact artifact) a
     'snapshot-too-large' => (title: appL10n.viewArtifactLarge, message: null, fix: _Fix.none),
     'sheet' => (title: appL10n.viewArtifactNoPreview, message: null, fix: _Fix.open),
     'document-viewer-assets' ||
-    'document-viewer-render' => (title: appL10n.viewArtifactOpenFailed, message: null, fix: _Fix.open),
+    'document-viewer-render' ||
+    'document-viewer-webview' => (title: appL10n.viewArtifactOpenFailed, message: null, fix: _Fix.open),
     'workspace-file/not-text' => (
       title: appL10n.viewArtifactNoPreview,
       message: appL10n.viewArtifactNotText,

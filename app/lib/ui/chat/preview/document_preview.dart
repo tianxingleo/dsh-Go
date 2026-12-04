@@ -1,5 +1,16 @@
 part of '../artifact_preview.dart';
 
+/// The offline document viewer gave up; [detail] says at which stage
+/// (`fetch`, `pdf-open`, …) with the renderer's own message, if any.
+class DocumentViewerError implements Exception {
+  const DocumentViewerError(this.detail);
+
+  final String? detail;
+
+  @override
+  String toString() => 'DocumentViewerError($detail)';
+}
+
 class _DocumentPreview extends ConsumerStatefulWidget {
   const _DocumentPreview({super.key, required this.sessionId, required this.artifact, required this.onOpen, this.file});
 
@@ -84,7 +95,7 @@ class _DocumentPreviewState extends ConsumerState<_DocumentPreview> {
           onNavigationRequest: (request) =>
               request.url == url.toString() ? NavigationDecision.navigate : NavigationDecision.prevent,
           onWebResourceError: (error) {
-            if (error.isForMainFrame == true) _result(controller, 'failed');
+            if (error.isForMainFrame == true) _result(controller, 'failed:load');
           },
         ),
       );
@@ -99,7 +110,9 @@ class _DocumentPreviewState extends ConsumerState<_DocumentPreview> {
       if (!mounted || _controller != controller) return;
       await controller.loadRequest(url);
     } catch (_) {
-      _result(controller, 'failed');
+      if (mounted && _controller == controller) {
+        setState(() => _error = const ArtifactError('document-viewer-webview'));
+      }
     }
   }
 
@@ -107,8 +120,9 @@ class _DocumentPreviewState extends ConsumerState<_DocumentPreview> {
     if (!mounted || _controller != controller) return;
     if (message == 'ready') {
       setState(() => _ready = true);
-    } else if (message == 'failed') {
-      setState(() => _error = const ArtifactError('document-viewer-render'));
+    } else if (message == 'failed' || message.startsWith('failed:')) {
+      final detail = message.length > 'failed:'.length ? message.substring('failed:'.length) : null;
+      setState(() => _error = DocumentViewerError(detail));
     }
   }
 

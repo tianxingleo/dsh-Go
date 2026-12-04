@@ -216,8 +216,26 @@ export default class FilesMediaPlugin implements FlutterPlugin, AbilityAware {
     return this.pdf;
   }
 
+  private static previewProbed: boolean = false;
+
+  // 真机上 Preview Kit 的实际导出形态只记录一次：不同 ROM 可能不一样，调用失败时靠这一行定位。
+  // 探测在独立模块里动态加载：即使某个导入形态在设备上根本不存在，也只影响这一行日志，
+  // 不影响本插件的加载和后面的真正调用。
+  private probePreviewKit(context: common.UIAbilityContext, uri: string): void {
+    if (FilesMediaPlugin.previewProbed) return;
+    FilesMediaPlugin.previewProbed = true;
+    import('./PreviewKitProbe').then((probe) => {
+      return probe.probePreviewKit(context, uri);
+    }).then((summary: string) => {
+      hilog.info(0x3F00, 'DshFiles', 'PreviewKit 探测：%{public}s', summary);
+    }).catch((_error: Error) => {
+      hilog.info(0x3F00, 'DshFiles', 'PreviewKit 探测不可用');
+    });
+  }
+
   private async tryPreview(context: common.UIAbilityContext, uri: string, name: string, mime: string,
     generation: number): Promise<boolean> {
+    this.probePreviewKit(context, uri);
     try {
       const supported = await filePreview.canPreview(context, uri);
       this.active(generation);
