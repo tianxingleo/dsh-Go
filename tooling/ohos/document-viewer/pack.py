@@ -9,6 +9,7 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 OUTPUT = HERE.parents[2] / 'app/ohos/entry/src/main/resources/rawfile/dsh-document-viewer.zip'
+ASSETS_OUTPUT = HERE.parents[2] / 'app/assets/document-viewer/dsh-document-viewer.zip'
 INPUTS = {
     'file-viewer-docx-0.3.43.tgz': '6726f28185f647bef424b9bdcc36b1aa4d2f05b5cf55beec8504e5f46fdb7615',
     'file-viewer-renderer-pdf-3.3.7.tgz': 'c8e4692c3f06a38a87eb3bda65102ee971e5b91f54679d2b1eec1c1844fb597b',
@@ -49,6 +50,10 @@ def main(folder):
     with zipfile.ZipFile(OUTPUT, 'w') as bundle:
         for name, data in sorted(assets.items()):
             bundle.writestr(zipfile.ZipInfo(name), data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
+    # The app also loads the bundle from its own assets on HarmonyOS; keep the
+    # checked-in copy identical so every flutter build has it.
+    ASSETS_OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+    ASSETS_OUTPUT.write_bytes(OUTPUT.read_bytes())
 
 
 if __name__ == '__main__':

@@ -66,7 +66,11 @@ class _DocumentPreviewState extends ConsumerState<_DocumentPreview> {
       }
       if (await file.length() > _remotePdfBytes) throw const ArtifactError('workspace-file/too-large');
       if (!mounted) return;
-      final bundle = await channel.documentViewer();
+      // HarmonyOS loads the renderer from the app assets: the same bytes
+      // never arrive over the method channel on-device.
+      final bundle = ref.read(operatingSystemProvider) == 'ohos'
+          ? await loadDocumentViewerBundle(rootBundle)
+          : await channel.documentViewer();
       if (bundle == null) throw const ArtifactError('document-viewer-assets');
       final server = await DocumentViewerServer.start(bundle, file, pdf: pdf);
       if (!mounted) {
@@ -75,9 +79,8 @@ class _DocumentPreviewState extends ConsumerState<_DocumentPreview> {
       }
       _server = server;
       await _open();
-    } catch (error, stack) {
-      // TEMP-PROBE(ohos-preview): keep the stack. Remove before merging.
-      if (mounted) setState(() => _error = _ProbeError(error, stack));
+    } catch (error) {
+      if (mounted) setState(() => _error = error);
     }
   }
 

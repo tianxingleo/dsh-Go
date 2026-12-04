@@ -42,6 +42,7 @@ import '../theme/theme.dart';
 import 'render/code_block.dart';
 import 'render/markdown_body.dart';
 import 'render/markdown_image.dart' show MarkdownImageScope;
+import 'preview/document_viewer_bundle.dart';
 import 'widgets/artifact_card.dart' show ArtifactAction, showArtifactMenu;
 import 'widgets/change_card.dart' show copyPath;
 import 'widgets/image_actions.dart' show GallerySaveButton;
@@ -250,30 +251,8 @@ Future<Artifact> _absolute(WidgetRef ref, String sessionId, Artifact artifact) a
   );
 }
 
-/// TEMP-PROBE(ohos-preview): carries the stack of a preview failure so one
-/// screenshot names the throwing line. Remove before merging.
-class _ProbeError implements Exception {
-  const _ProbeError(this.error, this.stack);
-
-  final Object error;
-  final StackTrace stack;
-
-  @override
-  String toString() => '$error';
-}
-
 /// A preview failure in words, and whether it is about the file itself.
 ({String title, String? message, _Fix fix}) _problemOf(Object error) {
-  if (error is _ProbeError) {
-    final inner = _problemOf(error.error);
-    final trace = error.stack.toString();
-    final head = trace.length > 900 ? trace.substring(0, 900) : trace;
-    return (
-      title: inner.title,
-      message: '[${error.error.runtimeType}] ${inner.message ?? inner.title} :: $head',
-      fix: inner.fix,
-    );
-  }
   if (error is DocumentViewerError) {
     return (title: appL10n.viewArtifactOpenFailed, message: error.detail, fix: _Fix.open);
   }
@@ -299,13 +278,7 @@ class _ProbeError implements Exception {
     'workspace-file/too-large' => (title: appL10n.viewArtifactLarge, message: null, fix: _Fix.open),
     'workspace-file/not-found' || 'missing' => (title: appL10n.viewArtifactMissing, message: null, fix: _Fix.none),
     'workspace-file/not-regular-file' => (title: appL10n.viewArtifactNotFile, message: null, fix: _Fix.none),
-    _ => (
-      title: appL10n.viewArtifactOpenFailed,
-      // TEMP-PROBE(ohos-preview): show the real error until the device tells
-      // us which stage fails; remove before merging.
-      message: '${artifactErrorText(error)} [${error.runtimeType}: $error]',
-      fix: _Fix.retry,
-    ),
+    _ => (title: appL10n.viewArtifactOpenFailed, message: artifactErrorText(error), fix: _Fix.retry),
   };
 }
 
@@ -1513,9 +1486,9 @@ class _PdfPreviewState extends ConsumerState<_PdfPreview> {
         _error = null;
         _shown++;
       });
-    } catch (error, stack) {
+    } catch (error) {
       if (!mounted || token != _token) return;
-      if (_file == null) setState(() => _error = _ProbeError(error, stack));
+      if (_file == null) setState(() => _error = error);
     }
   }
 
