@@ -16,7 +16,7 @@ set -euo pipefail
 AOT="$(realpath "${1:?Pass the extracted unsigned-hap-aot directory}")"
 NATIVE="$(realpath "${2:?Pass the native arm64-v8a directory}")"
 HAP="$(realpath -m "${3:?Pass the output HAP path}")"
-REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 ROOT="${DSH_LOCAL_ROOT:-$HOME/dsh-hap}"
 SDK="$ROOT/sdk"
 NODE_HEADERS="$ROOT/headers/node-source/src"

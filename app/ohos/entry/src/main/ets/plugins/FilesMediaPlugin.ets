@@ -270,9 +270,17 @@ export default class FilesMediaPlugin implements FlutterPlugin, AbilityAware {
         }
       case 'listOutputs': return await this.outputs((call.argument('depth') ?? 3) as number, generation);
       case 'documentViewer': {
-        const bytes = await this.context!.resourceManager.getRawFileContent('dsh-document-viewer.zip');
-        this.active(generation);
-        return bytes;
+        try {
+          const bytes = await this.context!.resourceManager.getRawFileContent('dsh-document-viewer.zip');
+          this.active(generation);
+          hilog.info(0x3F00, 'DshFiles', 'documentViewer 资源就绪：%{public}d 字节', bytes.byteLength);
+          return bytes;
+        } catch (error) {
+          const failure = error as BusinessError;
+          hilog.warn(0x3F00, 'DshFiles', 'documentViewer 资源失败：%{public}d %{public}s',
+            failure.code ?? 0, failure.message ?? '');
+          throw error as Error;
+        }
       }
       case 'pdfClose': {
         const pdf = this.pdf;

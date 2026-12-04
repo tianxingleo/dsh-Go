@@ -277,7 +277,13 @@ Future<Artifact> _absolute(WidgetRef ref, String sessionId, Artifact artifact) a
     'workspace-file/too-large' => (title: appL10n.viewArtifactLarge, message: null, fix: _Fix.open),
     'workspace-file/not-found' || 'missing' => (title: appL10n.viewArtifactMissing, message: null, fix: _Fix.none),
     'workspace-file/not-regular-file' => (title: appL10n.viewArtifactNotFile, message: null, fix: _Fix.none),
-    _ => (title: appL10n.viewArtifactOpenFailed, message: artifactErrorText(error), fix: _Fix.retry),
+    _ => (
+      title: appL10n.viewArtifactOpenFailed,
+      // TEMP-PROBE(ohos-preview): show the real error until the device tells
+      // us which stage fails; remove before merging.
+      message: '${artifactErrorText(error)} [${error.runtimeType}: $error]',
+      fix: _Fix.retry,
+    ),
   };
 }
 
