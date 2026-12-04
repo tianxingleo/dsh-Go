@@ -40,7 +40,7 @@ cd -- "$REPO"
 # the composers refuse to overwrite.
 work="$ROOT/work-assemble"
 mkdir -p -- "$work"
-rm -rf -- "$work/prepared" "$work/esbuild" "$work/composed"
+rm -rf -- "$work/prepared" "$work/esbuild" "$work/composed" "$work/imports.json" "$work/arkts"/check-*
 echo "work: $work"
 log() { echo "[$(date -u +%H:%M:%SZ)] $*"; }
 
